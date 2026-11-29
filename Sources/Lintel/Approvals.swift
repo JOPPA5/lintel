@@ -17,11 +17,15 @@ struct PendingApproval: Identifiable, Hashable {
     let exact: String
     /// One line for the row: `exact` with line breaks shown as ⏎, cut with "…" if long.
     let display: String
-    /// One-click Allow only when `display` shows all of `exact` and nothing in it is
-    /// invisible or reorders text. Otherwise the user reviews it in Claude.
+    /// One-click Allow only when what the row shows fully decides what runs:
+    /// a Bash call whose only effective field is `command`, short enough to be shown
+    /// whole (the row wraps it, no line limit), in printable ASCII with no long runs of
+    /// spaces. Anything else is reviewed in Claude itself.
     let allowable: Bool
 
     static let displayLimit = 240
+    /// Bash fields that do not change what runs.
+    private static let bashInert: Set<String> = ["command", "description", "timeout", "run_in_background"]
 
     init(sessionID: String, tool: String, input: [String: Any]) {
         id = UUID()
@@ -36,7 +40,12 @@ struct PendingApproval: Identifiable, Hashable {
             .replacingOccurrences(of: "\t", with: " ⇥ ")
         let truncated = oneLine.count > Self.displayLimit
         display = "\(tool) · " + (truncated ? String(oneLine.prefix(Self.displayLimit)) + " …" : oneLine)
-        allowable = !truncated && !exact.isEmpty && !Self.hasHiddenCharacters(exact)
+        allowable = tool == "Bash"
+            && Set(input.keys).isSubset(of: Self.bashInert)
+            && input["command"] is String
+            && !truncated && !exact.isEmpty
+            && Self.isPlainASCII(exact)
+            && exact.range(of: "    ") == nil          // long space runs can push text out of view
     }
 
     /// The field Claude's own prompt is about: the command, else the target path/URL,
@@ -51,16 +60,11 @@ struct PendingApproval: Identifiable, Hashable {
         return json
     }
 
-    /// Bidi overrides, zero-width and other control characters can make text read
-    /// differently from what runs.
-    private static func hasHiddenCharacters(_ s: String) -> Bool {
-        s.unicodeScalars.contains { u in
-            switch u.value {
-            case 0x09, 0x0A, 0x0D: return false              // shown as ⇥ / ⏎
-            case 0x00...0x1F, 0x7F...0x9F: return true       // other control characters
-            case 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2069, 0xFEFF: return true
-            default: return false
-            }
+    /// Allow-list rather than block-list: printable ASCII plus tab and line breaks
+    /// (shown as ⇥ / ⏎). Rules out bidi overrides, zero-width and look-alike characters.
+    private static func isPlainASCII(_ s: String) -> Bool {
+        s.unicodeScalars.allSatisfy { u in
+            (0x20...0x7E).contains(u.value) || u.value == 0x09 || u.value == 0x0A || u.value == 0x0D
         }
     }
 }

@@ -55,7 +55,7 @@ struct NotchView: View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
                 if store.working > 0 {
-                    Spinner(color: .white)
+                    Spinner(color: .white, size: 13)
                 } else {
                     Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
                 }
@@ -219,6 +219,16 @@ private struct SessionRow: View {
                 subtitle
                     .font(.system(size: 10.5))
                     .lineLimit(1)
+                if let approval {
+                    // The exact input, whole: wrapped, never cut by the row width, so what
+                    // you allow is everything you read.
+                    Text(approval.display)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .padding(.top, 2)
+                }
             }
             Spacer(minLength: 8)
             if let approval {
@@ -262,11 +272,7 @@ private struct SessionRow: View {
             if session.helpers > 0 {
                 Text("+\(session.helpers) agent\(session.helpers == 1 ? "" : "s")").foregroundStyle(.white.opacity(0.38))
             }
-            if let approval {
-                // The exact input, monospaced, so what you allow is what you read.
-                Text("·").foregroundStyle(.white.opacity(0.25))
-                Text(approval.display).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.white.opacity(0.9))
-            } else if let p = session.preview {
+            if approval == nil, let p = session.preview {
                 Text("·").foregroundStyle(.white.opacity(0.25))
                 Text(p).foregroundStyle(.white.opacity(0.55))
             }
@@ -287,7 +293,7 @@ private struct SessionRow: View {
 
     @ViewBuilder private var icon: some View {
         switch session.state {
-        case .working: Spinner(color: .white.opacity(0.8))
+        case .working: Spinner(color: .white.opacity(0.9), size: 14)
         case .waiting: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(waitAmber)
         case .idle:
             if finished {
@@ -410,39 +416,67 @@ private struct MeterView: View {
     }
 }
 
-/// Spinner drawn by a CAShapeLayer whose rotation runs in the window server,
-/// so it costs the app nothing per frame (a SwiftUI TimelineView redraws at 120 Hz).
+/// "Working" indicator: a grid of rounded squares with a bright wave running across,
+/// white over grey. Each square is a CALayer with a repeating opacity animation, offset
+/// by its place on the diagonal plus a little fixed jitter, so the window server plays
+/// it and the app does no work per frame.
 struct Spinner: NSViewRepresentable {
-    var color: Color
+    var color: Color = .white
+    var size: CGFloat = 13
+    var grid: Int = 5
+
+    static let duration: CFTimeInterval = 1.5
+    /// Brightness of a square over one cycle, which starts at its phase.
+    static let values: [Float] = [0.16, 0.16, 1.0, 0.55, 0.16]
+    static let keyTimes: [NSNumber] = [0, 0.18, 0.42, 0.62, 1]
+
+    /// 0...1 delay of the square at (row, col): diagonal position + fixed jitter.
+    static func phase(row: Int, col: Int, grid: Int) -> Double {
+        let diagonal = Double(row + col) / Double(2 * (grid - 1))
+        let jitter = Double((row * 7 + col * 13) % 5) / 5 * 0.14
+        return (diagonal * 0.62 + jitter).truncatingRemainder(dividingBy: 1)
+    }
 
     func makeNSView(context: Context) -> NSView {
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 11, height: 11))
+        let v = FlippedView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         v.wantsLayer = true
-        let arc = CAShapeLayer()
-        arc.frame = v.bounds
-        arc.path = CGPath(ellipseIn: v.bounds.insetBy(dx: 1, dy: 1), transform: nil)
-        arc.fillColor = nil
-        arc.lineWidth = 1.8
-        arc.lineCap = .round
-        arc.strokeEnd = 0.68
-        arc.strokeColor = NSColor(color).cgColor
-        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-        spin.fromValue = 0
-        spin.toValue = -2 * Double.pi
-        spin.duration = 1
-        spin.repeatCount = .infinity
-        spin.isRemovedOnCompletion = false
-        arc.add(spin, forKey: "spin")
-        v.layer?.addSublayer(arc)
+        let cell = size / CGFloat(grid)
+        let dot = cell * 0.76
+        for row in 0..<grid {
+            for col in 0..<grid {
+                let l = CALayer()
+                l.frame = CGRect(x: CGFloat(col) * cell + (cell - dot) / 2,
+                                 y: CGFloat(row) * cell + (cell - dot) / 2,
+                                 width: dot, height: dot)
+                l.cornerRadius = dot * 0.3
+                l.backgroundColor = NSColor(color).cgColor
+                l.opacity = Self.values[0]
+                let a = CAKeyframeAnimation(keyPath: "opacity")
+                a.values = Self.values
+                a.keyTimes = Self.keyTimes
+                a.duration = Self.duration
+                a.repeatCount = .infinity
+                a.isRemovedOnCompletion = false
+                // Start each square part-way through the cycle: the wave is already running.
+                a.timeOffset = (1 - Self.phase(row: row, col: col, grid: grid)) * Self.duration
+                l.add(a, forKey: "pulse")
+                v.layer?.addSublayer(l)
+            }
+        }
         return v
     }
 
     func updateNSView(_ v: NSView, context: Context) {
-        (v.layer?.sublayers?.first as? CAShapeLayer)?.strokeColor = NSColor(color).cgColor
+        let c = NSColor(color).cgColor
+        v.layer?.sublayers?.forEach { $0.backgroundColor = c }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        CGSize(width: 11, height: 11)
+        CGSize(width: size, height: size)
+    }
+
+    private final class FlippedView: NSView {
+        override var isFlipped: Bool { true }   // row 0 at the top, like the picture
     }
 }
 

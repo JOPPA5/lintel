@@ -92,8 +92,16 @@ final class UsageStore: ObservableObject {
 
     private func fetchClaude() {
         queue.async {
-            guard let token = Self.claudeToken() else {
-                DispatchQueue.main.async { self.claudeNote = "no Claude sign-in found" }
+            let token: String
+            switch Self.claudeToken() {
+            case .ok(let t): token = t
+            case .expired:
+                // The keychain sign-in belongs to the Claude Code CLI and is renewed only
+                // while the CLI runs; the desktop app keeps its own.
+                DispatchQueue.main.async { self.claude = []; self.claudeNote = "sign-in expired · run claude in Terminal" }
+                return
+            case .missing:
+                DispatchQueue.main.async { self.claude = []; self.claudeNote = "no Claude Code CLI sign-in" }
                 return
             }
             var req = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
@@ -127,7 +135,9 @@ final class UsageStore: ObservableObject {
         return nil
     }
 
-    private static func claudeToken() -> String? {
+    private enum TokenResult { case ok(String), expired, missing }
+
+    private static func claudeToken() -> TokenResult {
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "Claude Code-credentials",
@@ -139,8 +149,8 @@ final class UsageStore: ObservableObject {
               let data = out as? Data,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let oauth = obj["claudeAiOauth"] as? [String: Any],
-              let token = oauth["accessToken"] as? String else { return nil }
-        if let exp = oauth["expiresAt"] as? Double, Date(timeIntervalSince1970: exp / 1000) < Date() { return nil }
-        return token
+              let token = oauth["accessToken"] as? String else { return .missing }
+        if let exp = oauth["expiresAt"] as? Double, Date(timeIntervalSince1970: exp / 1000) < Date() { return .expired }
+        return .ok(token)
     }
 }
