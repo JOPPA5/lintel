@@ -1,0 +1,241 @@
+import AppKit
+import Carbon
+import ServiceManagement
+import SwiftUI
+
+struct Peek: Equatable {
+    let session: AgentSession
+    let needsYou: Bool
+}
+
+final class NotchUI: ObservableObject {
+    @Published var expanded = false
+    @Published var notchSize = CGSize(width: 190, height: 32)
+    @Published var peek: Peek?
+    @Published var selectedID: String?
+    @Published var showIdle = false
+    @Published var keyboardMode = false
+    @Published var soundOn = UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(soundOn, forKey: "soundOn") }
+    }
+    @Published var openAtLogin = SMAppService.mainApp.status == .enabled
+
+    var contentSize: CGSize = .zero
+
+    func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+        } catch {
+            NSLog("Lintel: login item change failed: \(error)")
+        }
+        openAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// Borderless panels refuse key status by default; this one takes it while the shortcut
+/// has it open, so arrow keys / Return / Esc reach it — without activating the app.
+private final class KeyablePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// A transparent, click-through panel pinned to the top centre of the notched screen.
+/// Mouse position is polled (no Accessibility permission needed); the panel only takes
+/// clicks while the pointer is over the black notch shape.
+final class NotchController {
+    private let panel: NSPanel
+    private let ui = NotchUI()
+    private let store: SessionStore
+    private let usage: UsageStore
+    private var leftAt: Date?
+    private var timers: [Timer] = []
+    private var hotKey: HotKey?
+    private var peekToken = 0
+    private var usageArmed = false
+    private var debugForceOpen = false
+    private static let canvas = CGSize(width: 580, height: 680)
+
+    init(store: SessionStore, usage: UsageStore) {
+        self.store = store
+        self.usage = usage
+        panel = KeyablePanel(contentRect: NSRect(origin: .zero, size: Self.canvas),
+                             styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+
+        let root = NotchView(store: store, ui: ui, usage: usage)
+        let host = FirstMouseHostingView(rootView: root)
+        host.sizingOptions = []
+        panel.contentView = host
+
+        place()
+        panel.orderFrontRegardless()
+
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.place()
+        }
+        nc.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.closeKeyboardMode()
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, self.panel.isKeyWindow else { return e }
+            return self.handleKey(e) ? nil : e
+        }
+
+        store.onEvent = { [weak self] e in self?.handle(e) }
+
+        // ⌃⌥N opens the list with keyboard control.
+        hotKey = HotKey(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(controlKey | optionKey)) { [weak self] in
+            self?.toggleKeyboardMode()
+        }
+
+        if ProcessInfo.processInfo.environment["LINTEL_DEBUG"] != nil {
+            ui.expanded = true
+            debugForceOpen = true
+            timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                print("expanded=\(self.ui.expanded) content=\(self.ui.contentSize) approvals=\(self.store.approvals.mapValues(\.summary)) waiting=\(self.store.waiting)")
+                fflush(stdout)
+            })
+        }
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.trackMouse() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self, self.usageArmed else { return }
+            self.usage.refresh()
+        })
+    }
+
+    private static func notchScreen() -> NSScreen? {
+        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
+    }
+
+    private func place() {
+        guard let s = Self.notchScreen() else { return }
+        let f = s.frame
+        var w: CGFloat = 0
+        if let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea {
+            w = f.width - l.width - r.width
+        }
+        // Screens without a notch get a small pill under the menu bar's centre.
+        let h = s.safeAreaInsets.top > 0 ? s.safeAreaInsets.top : max(24, f.maxY - s.visibleFrame.maxY)
+        ui.notchSize = CGSize(width: w > 0 ? w : 150, height: h)
+        panel.setFrame(NSRect(x: f.midX - Self.canvas.width / 2, y: f.maxY - Self.canvas.height,
+                              width: Self.canvas.width, height: Self.canvas.height), display: true)
+    }
+
+    private func setExpanded(_ open: Bool) {
+        guard ui.expanded != open else { return }
+        ui.expanded = open
+        if open {
+            ui.peek = nil
+            usageArmed = true      // the keychain prompt (if any) comes when you first look
+            usage.refresh()
+        }
+    }
+
+    private func trackMouse() {
+        if debugForceOpen { return }
+        let m = NSEvent.mouseLocation
+        let size = ui.contentSize == .zero ? ui.notchSize : ui.contentSize
+        let fr = panel.frame
+        let rect = NSRect(x: fr.midX - size.width / 2, y: fr.maxY - size.height,
+                          width: size.width, height: size.height + 2)
+            .insetBy(dx: ui.expanded ? -8 : -2, dy: ui.expanded ? -8 : -2)
+        let inside = rect.contains(m)
+
+        if inside {
+            leftAt = nil
+            setExpanded(true)
+        } else if ui.expanded && !ui.keyboardMode {
+            if leftAt == nil { leftAt = Date() }
+            if Date().timeIntervalSince(leftAt!) > 0.35 { setExpanded(false); leftAt = nil }
+        }
+        let ignore = !inside
+        if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
+    }
+
+    // MARK: Keyboard mode (⌃⌥N)
+
+    private func toggleKeyboardMode() {
+        if ui.keyboardMode { closeKeyboardMode(); return }
+        ui.keyboardMode = true
+        setExpanded(true)
+        ui.selectedID = store.visibleOrder(showIdle: ui.showIdle).first?.id
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func closeKeyboardMode() {
+        guard ui.keyboardMode else { return }
+        ui.keyboardMode = false
+        ui.selectedID = nil
+        setExpanded(false)
+        if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+    }
+
+    private func handleKey(_ e: NSEvent) -> Bool {
+        let order = store.visibleOrder(showIdle: ui.showIdle)
+        let idx = order.firstIndex { $0.id == ui.selectedID }
+        let selected = idx.map { order[$0] }
+        let cmd = e.modifierFlags.contains(.command)
+        switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased()) {
+        case (53, _):                                   // Esc
+            closeKeyboardMode()
+        case (125, _):                                  // ↓
+            if !order.isEmpty { ui.selectedID = order[min((idx ?? -1) + 1, order.count - 1)].id }
+        case (126, _):                                  // ↑
+            if !order.isEmpty { ui.selectedID = order[max((idx ?? order.count) - 1, 0)].id }
+        case (36, _), (76, _):                          // Return
+            if let s = selected { closeKeyboardMode(); store.open(s) }
+        case (_, "y") where cmd:
+            if let s = selected ?? order.first(where: { store.approvals[$0.nativeID] != nil }) { store.decide(s, .allow) }
+        case (_, "n") where cmd:
+            if let s = selected ?? order.first(where: { store.approvals[$0.nativeID] != nil }) { store.decide(s, .deny) }
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: Finished / needs-you: sound + peek
+
+    private func handle(_ e: SessionEvent) {
+        let (s, needs): (AgentSession, Bool) = {
+            switch e {
+            case .finished(let s): return (s, false)
+            case .needsYou(let s): return (s, true)
+            }
+        }()
+        // Stay quiet if you are already looking at the app that owns the session.
+        let owner: String? = {
+            switch s.open {
+            case let .url(_, b): return b
+            case let .app(b): return b
+            case .activateAncestor: return nil
+            }
+        }()
+        let looking = owner != nil && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == owner
+        if ui.soundOn && !looking {
+            NSSound(named: needs ? "Ping" : "Glass")?.play()
+        }
+        guard !ui.expanded else { return }
+        peekToken += 1
+        let token = peekToken
+        ui.peek = Peek(session: s, needsYou: needs)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (needs ? 8 : 5)) { [weak self] in
+            guard let self, self.peekToken == token else { return }
+            self.ui.peek = nil
+        }
+    }
+}

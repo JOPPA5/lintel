@@ -1,0 +1,142 @@
+# Lintel
+
+**Your AI coding sessions, at a glance, in the MacBook notch.**
+
+Lintel sits in the notch and watches the Claude Code and Codex sessions running on your Mac.
+You see how many are working, which one has finished, and which one is waiting for you —
+and one click takes you straight to it.
+
+```
+        ◐ 3   ▐████ notch ████▌   ! 1   ✓ 2
+```
+
+Hover the notch and it opens into a list:
+
+```
+ NEEDS YOU · 1
+ !  Refactor auth module          api · Bash · npm test        [Allow] [Deny]
+ ACTIVE · 3
+ ◐  Landing page polish           web · Updated the hero copy…        working
+ ◐  Audit training pipeline       ml  · Reading data/loader.py         working
+ FINISHED · 2
+ ✓  Fix flaky test                api · All 214 tests pass now     done · 4m
+ › IDLE · 5
+ ─────────────────────────────────────────────────────────────────────────────
+ Claude  5h ▓▓░░ 31% 2h   week ▓▓▓░ 58% 3d      Codex  week ▓░░░ 22% 5d
+```
+
+## Features
+
+- **Live status** of every local session: working, needs you, finished, idle.
+- **One click to jump back** to the exact session — the Claude desktop app, the Codex app,
+  or the terminal a CLI session runs in.
+- **Last message preview** under each session, or the command it is about to run.
+- **A heads-up when something finishes or needs you**: a short banner drops out of the notch
+  and a sound plays (skipped when that app is already in front; the bell turns it off).
+- **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
+- **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
+- **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,
+  `⌘N` deny, `esc` close.
+- Tiny footprint: no Dock icon, under 1% CPU. Works on Macs without a notch too
+  (it shows a small pill at the top of the screen).
+
+Supported today: **Claude Code** (desktop app and CLI) and **Codex** (desktop app and CLI).
+
+## Requirements
+
+- macOS 14 Sonoma or later
+- Xcode command line tools (`xcode-select --install`) to build it
+
+## Install
+
+```bash
+git clone https://github.com/JOPPA5/lintel.git
+cd lintel
+./build.sh --install
+```
+
+This builds `Lintel.app`, copies it to `/Applications` and starts it. Look at your notch.
+
+To start it with your Mac, open the panel and tick **Login**.
+
+The first time you open the panel, macOS asks whether Lintel may read the keychain item
+**Claude Code-credentials**. That is how it shows your Claude usage. Enter your Mac password
+and choose **Always Allow** — or deny it, and everything except the Claude meter still works.
+(Builds are signed ad hoc, so macOS asks again after you rebuild.)
+
+## Approve permission prompts from the notch (optional)
+
+Claude Code can ask Lintel before showing its own permission dialog. To turn it on, add this
+to `~/.claude/settings.json` (merge it into an existing `"hooks"` key if you have one):
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Applications/Lintel.app/Contents/MacOS/Lintel --hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Then a waiting session shows **Allow** and **Deny** in the notch. Good to know:
+
+- Clicking the row itself (instead of Allow/Deny) hands the prompt back to Claude and opens
+  the session.
+- If Lintel is not running, or you do not answer within 55 seconds, Claude simply asks you
+  the usual way. Lintel never answers on its own.
+- The hook talks to Lintel over a local socket that only your user account can open.
+- Codex approvals are not supported yet: Codex does not expose them anywhere Lintel can read.
+
+## Privacy
+
+Lintel runs entirely on your Mac and only **reads** files that Claude Code and Codex already
+keep in your home folder (`~/.claude` and `~/.codex`). It never changes them, collects no
+analytics and sends nothing anywhere — with one exception: to show the Claude usage meter it
+asks Anthropic's API for your plan usage, using the sign-in Claude Code already has.
+Codex usage is read from local files.
+
+## Troubleshooting
+
+- **A session is missing.** Lintel shows live Claude Code sessions and Codex threads active in
+  the last 6 hours. Idle ones are folded under *Idle*.
+- **Clicking a Claude CLI session does nothing.** Lintel brings forward the app the CLI runs in;
+  some terminal multiplexers hide that from macOS.
+- **The Claude meter says "sign-in expired".** Open Claude Code once so it refreshes its sign-in.
+- **Debug:** `/Applications/Lintel.app/Contents/MacOS/Lintel --dump` prints everything Lintel
+  sees.
+
+## How it works
+
+| | Status | Preview | Open |
+|---|---|---|---|
+| Claude Code | `~/.claude/sessions/<pid>.json` | the session transcript | `claude://code/continue?session=…`, or the terminal for CLI sessions |
+| Codex | `~/.codex/state_5.sqlite` + turn events in each thread's log | the thread's log | `codex://threads/<id>` |
+
+These are internal formats of Claude Code and Codex, not public APIs, so an update to either
+app can break detection until Lintel catches up. Issues and pull requests are welcome.
+
+## Development
+
+```bash
+./build.sh --run                           # build and run from ./build
+./build.sh --install                       # build, copy to /Applications, run
+.build/release/Lintel --snapshot out.png   # render the open panel to a PNG
+LINTEL_DEBUG=1 .build/release/Lintel       # keep the panel open and log its state
+```
+
+Swift Package, SwiftUI + AppKit, no dependencies.
+
+---
+
+Lintel is an independent project. It is not affiliated with or endorsed by Anthropic or
+OpenAI. Claude and Claude Code are trademarks of Anthropic; Codex is a trademark of OpenAI.

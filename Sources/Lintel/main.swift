@@ -1,0 +1,50 @@
+import AppKit
+import SwiftUI
+
+// `Lintel --hook`: run by Claude Code as a PermissionRequest hook (see README).
+if CommandLine.arguments.contains("--hook") {
+    HookClient.run()
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let store = SessionStore()
+    private let usage = UsageStore()
+    private var notch: NotchController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        store.start()
+        notch = NotchController(store: store, usage: usage)
+    }
+}
+
+// `Lintel --dump` prints what the readers see, for debugging.
+if CommandLine.arguments.contains("--dump") {
+    for s in ClaudeSource().read() + CodexSource().read() {
+        print(s.provider.rawValue, s.state, shortAge(s.changedAt), "+\(s.helpers)", s.title, "|", s.project,
+              "|", s.preview ?? "-")
+    }
+    exit(0)
+}
+
+// `Lintel --snapshot out.png` renders the open panel with live data to a PNG.
+if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated {
+        let store = SessionStore(); store.loadNow()
+        let usage = UsageStore(); usage.refresh(includeClaude: false)   // no keychain prompt from a debug render
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))   // let the Codex meter load
+        let ui = NotchUI(); ui.expanded = true; ui.notchSize = CGSize(width: 185, height: 38)
+        let r = ImageRenderer(content: NotchView(store: store, ui: ui, usage: usage)
+            .frame(width: 580, height: 680).background(Color(white: 0.55)))
+        r.scale = 2
+        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        }
+    }
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)   // no Dock icon, no menu bar
+app.run()

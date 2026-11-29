@@ -1,0 +1,135 @@
+import Foundation
+
+enum SessionEvent {
+    case finished(AgentSession)
+    case needsYou(AgentSession)
+}
+
+/// Polls both sources every 2 s and keeps the "finished" set: a session lands there
+/// when it goes from working to idle, and leaves when it is clicked or starts again.
+/// Pending approvals from the hook are merged in as "needs you".
+final class SessionStore: ObservableObject {
+    @Published private(set) var sessions: [AgentSession] = []
+    @Published private(set) var finished: Set<String> = []
+    @Published private(set) var approvals: [String: PendingApproval] = [:]   // by Claude session id
+
+    /// Fired on the main queue when a session finishes or starts needing the user.
+    var onEvent: ((SessionEvent) -> Void)?
+
+    private let claude = ClaudeSource()
+    private let codex = CodexSource()
+    let approvalServer = ApprovalServer()
+    private let queue = DispatchQueue(label: "lintel.poll", qos: .utility)
+    private var raw: [AgentSession] = []
+    private var last: [String: RunState] = [:]
+    private var firstPoll = true
+    private var polling = false
+    private var timer: Timer?
+
+    var working: Int { sessions.filter { $0.state == .working }.count }
+    var waiting: Int { sessions.filter { $0.state == .waiting }.count }
+
+    func start() {
+        approvalServer.onChange = { [weak self] list in
+            guard let self else { return }
+            var byID: [String: PendingApproval] = [:]
+            for p in list.sorted(by: { $0.id.uuidString < $1.id.uuidString }) where byID[p.sessionID] == nil {
+                byID[p.sessionID] = p
+            }
+            self.approvals = byID
+            self.rebuild()
+        }
+        approvalServer.start()
+        poll()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    func poll() {
+        guard !polling else { return }
+        polling = true
+        queue.async { [claude, codex] in
+            let fresh = claude.read() + codex.read()
+            DispatchQueue.main.async {
+                self.raw = fresh
+                self.rebuild()
+                self.polling = false
+            }
+        }
+    }
+
+    /// Synchronous load, used by `--snapshot`.
+    func loadNow() { raw = claude.read() + codex.read(); rebuild() }
+
+    func open(_ s: AgentSession) {
+        if let p = approvals[s.nativeID] { approvalServer.respond(p.id, .ask) }
+        finished.remove(s.id)
+        Opener.open(s.open)
+    }
+
+    func decide(_ s: AgentSession, _ d: Decision) {
+        guard let p = approvals[s.nativeID] else { return }
+        approvalServer.respond(p.id, d)
+    }
+
+    /// Sessions in the order the panel shows them (for keyboard navigation).
+    func visibleOrder(showIdle: Bool) -> [AgentSession] {
+        let needs = sessions.filter { $0.state == .waiting }
+        let active = sessions.filter { $0.state == .working }
+        let done = sessions.filter { $0.state == .idle && finished.contains($0.id) }
+        let idle = sessions.filter { $0.state == .idle && !finished.contains($0.id) }
+        return needs + active + done + (showIdle ? idle : [])
+    }
+
+    private func rebuild() {
+        let now = Date()
+        var merged = raw
+        for i in merged.indices where merged[i].provider == .claude {
+            if let p = approvals[merged[i].nativeID] {
+                merged[i].state = .waiting
+                merged[i].detail = "approve"
+                merged[i].preview = p.summary
+            }
+        }
+
+        var done = finished
+        var events: [SessionEvent] = []
+        for s in merged {
+            let prev = last[s.id]
+            switch s.state {
+            case .idle:
+                if prev == .working || prev == .waiting {
+                    done.insert(s.id)
+                    if prev == .working { events.append(.finished(s)) }
+                } else if firstPoll, let t = s.changedAt, now.timeIntervalSince(t) < 15 * 60 {
+                    done.insert(s.id)   // finished shortly before the app started
+                }
+            case .waiting:
+                done.remove(s.id)
+                if prev != .waiting && !firstPoll { events.append(.needsYou(s)) }
+            case .working:
+                done.remove(s.id)
+            }
+            last[s.id] = s.state
+        }
+        let ids = Set(merged.map(\.id))
+        done.formIntersection(ids)
+        last = last.filter { ids.contains($0.key) }
+        firstPoll = false
+
+        func rank(_ s: AgentSession) -> Int {
+            switch s.state {
+            case .waiting: return 0
+            case .working: return 1
+            case .idle: return done.contains(s.id) ? 2 : 3
+            }
+        }
+        let sorted = merged.sorted {
+            let a = rank($0), b = rank($1)
+            if a != b { return a < b }
+            return ($0.changedAt ?? .distantPast) > ($1.changedAt ?? .distantPast)
+        }
+        if sorted != sessions { sessions = sorted }
+        if done != finished { finished = done }
+        events.forEach { onEvent?($0) }
+    }
+}
