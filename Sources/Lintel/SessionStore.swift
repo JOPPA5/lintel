@@ -11,7 +11,9 @@ enum SessionEvent {
 final class SessionStore: ObservableObject {
     @Published private(set) var sessions: [AgentSession] = []
     @Published private(set) var finished: Set<String> = []
-    @Published private(set) var approvals: [String: PendingApproval] = [:]   // by Claude session id
+    /// Pending permission requests by Claude session id, oldest first. The row shows the
+    /// first one; Allow/Deny always name the request id they were shown for.
+    @Published private(set) var approvals: [String: [PendingApproval]] = [:]
 
     /// Fired on the main queue when a session finishes or starts needing the user.
     var onEvent: ((SessionEvent) -> Void)?
@@ -32,11 +34,7 @@ final class SessionStore: ObservableObject {
     func start() {
         approvalServer.onChange = { [weak self] list in
             guard let self else { return }
-            var byID: [String: PendingApproval] = [:]
-            for p in list.sorted(by: { $0.id.uuidString < $1.id.uuidString }) where byID[p.sessionID] == nil {
-                byID[p.sessionID] = p
-            }
-            self.approvals = byID
+            self.approvals = Dictionary(grouping: list.sorted { $0.arrived < $1.arrived }, by: \.sessionID)
             self.rebuild()
         }
         approvalServer.start()
@@ -61,14 +59,16 @@ final class SessionStore: ObservableObject {
     func loadNow() { raw = claude.read() + codex.read(); rebuild() }
 
     func open(_ s: AgentSession) {
-        if let p = approvals[s.nativeID] { approvalServer.respond(p.id, .ask) }
+        for p in approvals[s.nativeID] ?? [] { approvalServer.respond(p.id, .ask) }   // review them in Claude
         finished.remove(s.id)
         Opener.open(s.open)
     }
 
-    func decide(_ s: AgentSession, _ d: Decision) {
-        guard let p = approvals[s.nativeID] else { return }
-        approvalServer.respond(p.id, d)
+    /// Answers the request that was on screen. A request that is gone (answered in
+    /// Claude, timed out) is ignored rather than passed on to the next one.
+    func decide(_ approval: PendingApproval, _ d: Decision) {
+        if d == .allow && !approval.allowable { return }
+        approvalServer.respond(approval.id, d)
     }
 
     /// Sessions in the order the panel shows them (for keyboard navigation).
@@ -84,10 +84,10 @@ final class SessionStore: ObservableObject {
         let now = Date()
         var merged = raw
         for i in merged.indices where merged[i].provider == .claude {
-            if let p = approvals[merged[i].nativeID] {
+            if let p = approvals[merged[i].nativeID]?.first {
                 merged[i].state = .waiting
                 merged[i].detail = "approve"
-                merged[i].preview = p.summary
+                merged[i].preview = p.display
             }
         }
 

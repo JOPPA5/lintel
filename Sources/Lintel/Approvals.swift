@@ -11,7 +11,58 @@ struct PendingApproval: Identifiable, Hashable {
     let id: UUID
     let sessionID: String
     let tool: String
-    let summary: String
+    let arrived: Date
+    /// The exact input the tool will run with — the command or absolute path as sent,
+    /// never the agent's own description of it, never cleaned up.
+    let exact: String
+    /// One line for the row: `exact` with line breaks shown as ⏎, cut with "…" if long.
+    let display: String
+    /// One-click Allow only when `display` shows all of `exact` and nothing in it is
+    /// invisible or reorders text. Otherwise the user reviews it in Claude.
+    let allowable: Bool
+
+    static let displayLimit = 240
+
+    init(sessionID: String, tool: String, input: [String: Any]) {
+        id = UUID()
+        self.sessionID = sessionID
+        self.tool = tool
+        arrived = Date()
+        exact = Self.exactInput(input)
+        let oneLine = exact
+            .replacingOccurrences(of: "\r\n", with: " ⏎ ")
+            .replacingOccurrences(of: "\n", with: " ⏎ ")
+            .replacingOccurrences(of: "\r", with: " ⏎ ")
+            .replacingOccurrences(of: "\t", with: " ⇥ ")
+        let truncated = oneLine.count > Self.displayLimit
+        display = "\(tool) · " + (truncated ? String(oneLine.prefix(Self.displayLimit)) + " …" : oneLine)
+        allowable = !truncated && !exact.isEmpty && !Self.hasHiddenCharacters(exact)
+    }
+
+    /// The field Claude's own prompt is about: the command, else the target path/URL,
+    /// else the whole input as JSON.
+    private static func exactInput(_ input: [String: Any]) -> String {
+        for key in ["command", "file_path", "notebook_path", "path", "url"] {
+            if let v = input[key] as? String, !v.isEmpty { return v }
+        }
+        guard !input.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return json
+    }
+
+    /// Bidi overrides, zero-width and other control characters can make text read
+    /// differently from what runs.
+    private static func hasHiddenCharacters(_ s: String) -> Bool {
+        s.unicodeScalars.contains { u in
+            switch u.value {
+            case 0x09, 0x0A, 0x0D: return false              // shown as ⇥ / ⏎
+            case 0x00...0x1F, 0x7F...0x9F: return true       // other control characters
+            case 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2069, 0xFEFF: return true
+            default: return false
+            }
+        }
+    }
 }
 
 enum Decision: String { case allow, deny, ask }
@@ -86,8 +137,11 @@ final class ApprovalServer {
         }
     }
 
+    /// Answers exactly the request `id`, and only while it is still pending.
     func respond(_ id: UUID, _ decision: Decision) {
-        lock.lock(); decisions[id] = decision; lock.unlock()
+        lock.lock()
+        if pending[id] != nil { decisions[id] = decision }
+        lock.unlock()
     }
 
     private func serve(_ fd: Int32) {
@@ -97,8 +151,7 @@ final class ApprovalServer {
               let session = obj["session_id"] as? String else { return }
         let tool = obj["tool_name"] as? String ?? "tool"
         let input = obj["tool_input"] as? [String: Any] ?? [:]
-        let p = PendingApproval(id: UUID(), sessionID: session, tool: tool,
-                                summary: "\(tool) · \(PreviewReader.summary(of: input))")
+        let p = PendingApproval(sessionID: session, tool: tool, input: input)
         update { $0[p.id] = p }
 
         // Wait for the user, or for the hook to give up (it closes the socket at 55 s).

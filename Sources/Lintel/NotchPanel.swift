@@ -106,7 +106,7 @@ final class NotchController {
             debugForceOpen = true
             timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 guard let self else { return }
-                print("expanded=\(self.ui.expanded) content=\(self.ui.contentSize) approvals=\(self.store.approvals.mapValues(\.summary)) waiting=\(self.store.waiting)")
+                print("expanded=\(self.ui.expanded) content=\(self.ui.contentSize) approvals=\(self.store.approvals.mapValues { $0.map { "\($0.display) [allow=\($0.allowable)]" } }) waiting=\(self.store.waiting)")
                 fflush(stdout)
             })
         }
@@ -198,10 +198,13 @@ final class NotchController {
             if !order.isEmpty { ui.selectedID = order[max((idx ?? order.count) - 1, 0)].id }
         case (36, _), (76, _):                          // Return
             if let s = selected { closeKeyboardMode(); store.open(s) }
-        case (_, "y") where cmd:
-            if let s = selected ?? order.first(where: { store.approvals[$0.nativeID] != nil }) { store.decide(s, .allow) }
-        case (_, "n") where cmd:
-            if let s = selected ?? order.first(where: { store.approvals[$0.nativeID] != nil }) { store.decide(s, .deny) }
+        case (_, "y") where cmd, (_, "n") where cmd:
+            // The request shown on the selected row (or the first row that has one).
+            let s = selected.flatMap { store.approvals[$0.nativeID] != nil ? $0 : nil }
+                ?? order.first { store.approvals[$0.nativeID] != nil }
+            if let s, let p = store.approvals[s.nativeID]?.first {
+                store.decide(p, e.charactersIgnoringModifiers?.lowercased() == "y" ? .allow : .deny)
+            }
         default:
             return false
         }

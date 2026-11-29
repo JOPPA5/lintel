@@ -184,12 +184,14 @@ private struct StateGroup: View {
                         .padding(.bottom, 2)
                 }
                 ForEach(items) { s in
+                    let queue = store.approvals[s.nativeID] ?? []
                     SessionRow(session: s,
                                finished: store.finished.contains(s.id),
-                               approval: store.approvals[s.nativeID],
+                               approval: queue.first,
+                               queued: queue.count,
                                selected: ui.selectedID == s.id,
                                onOpen: { store.open(s) },
-                               onDecide: { store.decide(s, $0) })
+                               onDecide: { p, d in store.decide(p, d) })
                 }
             }
         }
@@ -200,9 +202,10 @@ private struct SessionRow: View {
     let session: AgentSession
     let finished: Bool
     let approval: PendingApproval?
+    let queued: Int
     let selected: Bool
     let onOpen: () -> Void
-    let onDecide: (Decision) -> Void
+    let onDecide: (PendingApproval, Decision) -> Void
     @State private var hover = false
 
     var body: some View {
@@ -218,10 +221,18 @@ private struct SessionRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if approval != nil {
+            if let approval {
                 HStack(spacing: 6) {
-                    pill("Allow", fill: doneGreen.opacity(0.9), text: .black) { onDecide(.allow) }
-                    pill("Deny", fill: .white.opacity(0.12), text: denyRed) { onDecide(.deny) }
+                    if queued > 1 {
+                        Text("1/\(queued)").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                    }
+                    if approval.allowable {
+                        pill("Allow", fill: doneGreen.opacity(0.9), text: .black) { onDecide(approval, .allow) }
+                    } else {
+                        // Too long to show whole, or has hidden characters: review it in Claude.
+                        pill("Review", fill: waitAmber.opacity(0.9), text: .black, action: onOpen)
+                    }
+                    pill("Deny", fill: .white.opacity(0.12), text: denyRed) { onDecide(approval, .deny) }
                 }
             } else {
                 Text(label)
@@ -242,7 +253,7 @@ private struct SessionRow: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture(perform: onOpen)
-        .help(session.preview ?? "")
+        .help(approval.map { "\($0.tool)\n\n\($0.exact)" } ?? session.preview ?? "")
     }
 
     private var subtitle: some View {
@@ -251,9 +262,13 @@ private struct SessionRow: View {
             if session.helpers > 0 {
                 Text("+\(session.helpers) agent\(session.helpers == 1 ? "" : "s")").foregroundStyle(.white.opacity(0.38))
             }
-            if let p = session.preview {
+            if let approval {
+                // The exact input, monospaced, so what you allow is what you read.
                 Text("·").foregroundStyle(.white.opacity(0.25))
-                Text(p).foregroundStyle(.white.opacity(approval != nil ? 0.85 : 0.55))
+                Text(approval.display).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.white.opacity(0.9))
+            } else if let p = session.preview {
+                Text("·").foregroundStyle(.white.opacity(0.25))
+                Text(p).foregroundStyle(.white.opacity(0.55))
             }
         }
     }
