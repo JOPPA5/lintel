@@ -19,6 +19,13 @@ final class UsageStore: ObservableObject {
     private var lastCodex: Date = .distantPast
     private let queue = DispatchQueue(label: "lintel.usage", qos: .utility)
 
+    /// Fixed sample data for the README images (`--demo`).
+    func setDemo(claude: [Meter], codex: [Meter]) {
+        self.claude = claude
+        self.codex = codex
+        claudeNote = nil
+    }
+
     /// Called when the panel opens and on a slow timer; refreshes what is stale.
     func refresh(includeClaude: Bool = true) {
         let now = Date()

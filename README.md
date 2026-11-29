@@ -6,24 +6,17 @@ Lintel sits in the notch and watches the Claude Code and Codex sessions running 
 You see how many are working, which one has finished, and which one is waiting for you —
 and one click takes you straight to it.
 
-```
-        ◐ 3   ▐████ notch ████▌   ! 1   ✓ 2
-```
+![Lintel open: sessions that need you, active and finished, with usage meters](docs/open.png)
 
-Hover the notch and it opens into a list:
+Collapsed, it is just the notch with three numbers — working, needs you, finished:
 
-```
- NEEDS YOU · 1
- !  Refactor auth module          api · Bash · npm test        [Allow] [Deny]
- ACTIVE · 3
- ◐  Landing page polish           web · Updated the hero copy…        working
- ◐  Audit training pipeline       ml  · Reading data/loader.py         working
- FINISHED · 2
- ✓  Fix flaky test                api · All 214 tests pass now     done · 4m
- › IDLE · 5
- ─────────────────────────────────────────────────────────────────────────────
- Claude  5h ▓▓░░ 31% 2h   week ▓▓▓░ 58% 3d      Codex  week ▓░░░ 22% 5d
-```
+![Lintel collapsed in the notch](docs/collapsed.png)
+
+When a session finishes or starts waiting for you, a short banner drops out of the notch:
+
+![Lintel banner for a finished session](docs/peek.png)
+
+<sub>Images are rendered from the app's own views with sample sessions (`Lintel --demo docs`).</sub>
 
 ## Features
 
@@ -130,7 +123,8 @@ app can break detection until Lintel catches up. Issues and pull requests are we
 ```bash
 ./build.sh --run                           # build and run from ./build
 ./build.sh --install                       # build, copy to /Applications, run
-.build/release/Lintel --snapshot out.png   # render the open panel to a PNG
+.build/release/Lintel --snapshot out.png   # render the open panel (your sessions) to a PNG
+.build/release/Lintel --demo docs          # re-render the README images (sample data)
 LINTEL_DEBUG=1 .build/release/Lintel       # keep the panel open and log its state
 ```
 

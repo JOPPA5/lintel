@@ -55,7 +55,7 @@ struct NotchView: View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
                 if store.working > 0 {
-                    Spinner(color: .white, size: 13)
+                    WorkingIndicator(color: .white, size: 13)
                 } else {
                     Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
                 }
@@ -293,7 +293,7 @@ private struct SessionRow: View {
 
     @ViewBuilder private var icon: some View {
         switch session.state {
-        case .working: Spinner(color: .white.opacity(0.9), size: 14)
+        case .working: WorkingIndicator(color: .white.opacity(0.9), size: 14)
         case .waiting: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(waitAmber)
         case .idle:
             if finished {
@@ -430,6 +430,16 @@ struct Spinner: NSViewRepresentable {
     static let values: [Float] = [0.16, 0.16, 1.0, 0.55, 0.16]
     static let keyTimes: [NSNumber] = [0, 0.18, 0.42, 0.62, 1]
 
+    /// Opacity at point `t` (0...1) of one cycle — the keyframes, linearly interpolated.
+    static func opacity(at t: Double) -> Double {
+        let keys = keyTimes.map(\.doubleValue)
+        for i in 1..<keys.count where t <= keys[i] {
+            let f = (t - keys[i - 1]) / (keys[i] - keys[i - 1])
+            return Double(values[i - 1]) + Double(values[i] - values[i - 1]) * f
+        }
+        return Double(values.last!)
+    }
+
     /// 0...1 delay of the square at (row, col): diagonal position + fixed jitter.
     static func phase(row: Int, col: Int, grid: Int) -> Double {
         let diagonal = Double(row + col) / Double(2 * (grid - 1))
@@ -477,6 +487,37 @@ struct Spinner: NSViewRepresentable {
 
     private final class FlippedView: NSView {
         override var isFlipped: Bool { true }   // row 0 at the top, like the picture
+    }
+}
+
+/// The loader in the UI; in image renders (which cannot draw layer animations) one
+/// frame of the same wave, drawn in SwiftUI.
+struct WorkingIndicator: View {
+    static var staticFrame: Double?   // set by the demo renderer
+    var color: Color
+    var size: CGFloat
+    var grid = 5
+
+    var body: some View {
+        if let t = Self.staticFrame {
+            let cell = size / CGFloat(grid)
+            let dot = cell * 0.76
+            VStack(spacing: cell - dot) {
+                ForEach(0..<grid, id: \.self) { row in
+                    HStack(spacing: cell - dot) {
+                        ForEach(0..<grid, id: \.self) { col in
+                            let local = (t + 1 - Spinner.phase(row: row, col: col, grid: grid)).truncatingRemainder(dividingBy: 1)
+                            RoundedRectangle(cornerRadius: dot * 0.3)
+                                .fill(color.opacity(Spinner.opacity(at: local)))
+                                .frame(width: dot, height: dot)
+                        }
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+        } else {
+            Spinner(color: color, size: size, grid: grid)
+        }
     }
 }
 

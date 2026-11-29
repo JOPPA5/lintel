@@ -26,6 +26,12 @@ if CommandLine.arguments.contains("--dump") {
     exit(0)
 }
 
+// `Lintel --demo <dir>` renders the README images from made-up sessions.
+if let i = CommandLine.arguments.firstIndex(of: "--demo"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated { Demo.render(to: CommandLine.arguments[i + 1]) }
+    exit(0)
+}
+
 // `Lintel --snapshot out.png` renders the open panel with live data to a PNG.
 if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
     MainActor.assumeIsolated {

@@ -55,6 +55,13 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// Fixed sample data for the README images (`--demo`).
+    func setDemo(sessions: [AgentSession], finished: Set<String>, approvals: [String: [PendingApproval]]) {
+        self.sessions = sessions
+        self.finished = finished
+        self.approvals = approvals
+    }
+
     /// Synchronous load, used by `--snapshot`.
     func loadNow() { raw = claude.read() + codex.read(); rebuild() }
 
