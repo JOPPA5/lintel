@@ -7,6 +7,8 @@ import SwiftUI
 struct Compose: Equatable {
     var session: AgentSession?
     var todo: Bool
+    /// Not a note at all: the text becomes a `/goal …` message for that session's chat.
+    var goal = false
 }
 
 struct Peek: Equatable {

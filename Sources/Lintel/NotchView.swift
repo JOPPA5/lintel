@@ -229,10 +229,6 @@ struct NotchView: View {
 
 /// One state group; draws nothing when empty.
 private struct StateGroup: View {
-    static func loopText(_ every: String?) -> String {
-        "/loop " + (every.map { $0 + " " } ?? "") + "Check on this task and continue it. Stop the loop when it is done."
-    }
-
     /// Clipboard + open + a line under the notch saying what to do.
     private func handOver(_ s: AgentSession, _ text: String) {
         NoteMover.toClipboard(text)
@@ -279,11 +275,9 @@ private struct StateGroup: View {
                                 Divider()
                                 // A running chat cannot be typed into from outside, so these
                                 // put the message on the clipboard and open the chat.
-                                Menu("Make it a loop") {
-                                    Button("Every 5 minutes") { handOver(s, Self.loopText("5m")) }
-                                    Button("Every 15 minutes") { handOver(s, Self.loopText("15m")) }
-                                    Button("Every hour") { handOver(s, Self.loopText("1h")) }
-                                    Button("Let Claude pace it") { handOver(s, Self.loopText(nil)) }
+                                Button("Set a goal…") {
+                                    ui.parallel = true
+                                    ui.compose = Compose(session: s, todo: false, goal: true)
                                 }
                                 if case .url = s.open {
                                     Button("Move to the cloud") { handOver(s, "Move this session to the cloud.") }
@@ -892,22 +886,34 @@ private struct NotesWidget: View {
 
     private func composer(_ c: Compose) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text((c.todo ? "Todo" : "Note") + (c.session.map { " · \($0.title)" } ?? ""))
+            Text((c.goal ? "Goal" : c.todo ? "Todo" : "Note") + (c.session.map { " · \($0.title)" } ?? ""))
                 .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-            TextField(c.todo ? "What to do" : "What to remember", text: $ui.draft, axis: .vertical)
+            TextField(c.goal ? "What must be true when it is done" : c.todo ? "What to do" : "What to remember",
+                      text: $ui.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(.white)
                 .lineLimit(1...5)
                 .focused($typing)
                 .onSubmit {
-                    notes.add(ui.draft, todo: c.todo, session: c.session)
-                    ui.draft = ""
-                    ui.compose = nil
+                    let text = ui.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if c.goal, let s = c.session {
+                        guard !text.isEmpty else { return }
+                        // A running chat cannot be typed into from outside: the message goes
+                        // to the clipboard, the chat opens, and the notch says to paste.
+                        ui.draft = ""
+                        NoteMover.toClipboard("/goal " + text)
+                        store.open(s)
+                        ui.showToast("Goal copied — paste into the chat with ⌘V, then Return")
+                    } else {
+                        notes.add(text, todo: c.todo, session: c.session)
+                        ui.draft = ""
+                        ui.compose = nil
+                    }
                 }
                 .padding(7)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
-            Text("↩ save · esc cancel").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.3))
+            Text(c.goal ? "↩ copy and open the chat · esc cancel" : "↩ save · esc cancel").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.3))
         }
         .onAppear { typing = true }
     }
