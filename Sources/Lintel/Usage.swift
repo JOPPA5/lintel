@@ -119,7 +119,12 @@ final class UsageStore: ObservableObject {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200, let data,
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    DispatchQueue.main.async { self.claudeNote = code == 401 ? "Claude sign-in expired" : nil }
+                    DispatchQueue.main.async {
+                        // The note is drawn only when there are no meters, and meters from
+                        // a sign-in that is no longer accepted would never be replaced.
+                        if code == 401 { self.claude = [] }
+                        self.claudeNote = code == 401 ? "Claude sign-in expired" : nil
+                    }
                     return
                 }
                 var out: [Meter] = []
