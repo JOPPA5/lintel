@@ -366,14 +366,21 @@ private struct UsageFooter: View {
     @ObservedObject var usage: UsageStore
 
     var body: some View {
-        if !usage.claude.isEmpty || !usage.codex.isEmpty || usage.claudeNote != nil {
-            VStack(alignment: .leading, spacing: 5) {
-                Divider().overlay(Color.white.opacity(0.08))
-                row("Claude", usage.claude, note: usage.claudeNote)
-                row("Codex", usage.codex, note: nil)
+        VStack(alignment: .leading, spacing: 5) {
+            Divider().overlay(Color.white.opacity(0.08))
+            if usage.claudeEnabled || !usage.claude.isEmpty {
+                row("Claude", usage.claude, note: usage.claudeNote ?? (usage.claude.isEmpty ? "loading" : nil))
+                    .contextMenu { Button("Turn off Claude usage") { usage.claudeEnabled = false } }
+            } else {
+                Button { usage.claudeEnabled = true } label: {
+                    row("Claude", [], note: "usage off · click to turn on")
+                }
+                .buttonStyle(.plain)
+                .help("Reads Claude Code's sign-in from your keychain; macOS will ask for your password")
             }
-            .padding(.horizontal, 6)
+            row("Codex", usage.codex, note: nil)
         }
+        .padding(.horizontal, 6)
     }
 
     @ViewBuilder private func row(_ name: String, _ meters: [Meter], note: String?) -> some View {

@@ -52,10 +52,11 @@ This builds `Lintel.app`, copies it to `/Applications` and starts it. Look at yo
 
 To start it with your Mac, open the panel and tick **Login**.
 
-The first time you open the panel, macOS asks whether Lintel may read the keychain item
-**Claude Code-credentials**. That is how it shows your Claude usage. Enter your Mac password
-and choose **Always Allow** — or deny it, and everything except the Claude meter still works.
-(Builds are signed ad hoc, so macOS asks again after you rebuild.)
+The Claude usage meter is off until you click it in the panel. When you turn it on, macOS
+asks whether Lintel may read the keychain item **Claude Code-credentials** — that is how it
+shows your Claude usage. Enter your Mac password and choose **Always Allow**. Builds are
+signed ad hoc, so macOS asks again after every rebuild; right-click the meter to turn it off.
+Nothing else in Lintel touches the keychain.
 
 ## Approve permission prompts from the notch (optional)
 

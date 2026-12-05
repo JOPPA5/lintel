@@ -14,6 +14,14 @@ final class UsageStore: ObservableObject {
     @Published private(set) var claude: [Meter] = []
     @Published private(set) var codex: [Meter] = []
     @Published private(set) var claudeNote: String?
+    /// Off until the user turns it on in the panel: the Claude meter is the only thing
+    /// that reads the keychain, and macOS asks for the password again after every rebuild.
+    @Published var claudeEnabled = UserDefaults.standard.bool(forKey: "claudeMeter") {
+        didSet {
+            UserDefaults.standard.set(claudeEnabled, forKey: "claudeMeter")
+            if claudeEnabled { lastClaude = .distantPast; refresh() } else { claude = []; claudeNote = nil }
+        }
+    }
 
     private var lastClaude: Date = .distantPast
     private var lastCodex: Date = .distantPast
@@ -33,7 +41,7 @@ final class UsageStore: ObservableObject {
             lastCodex = now
             queue.async { let m = Self.readCodex(); DispatchQueue.main.async { self.codex = m } }
         }
-        if includeClaude && now.timeIntervalSince(lastClaude) > 300 {
+        if includeClaude && claudeEnabled && now.timeIntervalSince(lastClaude) > 300 {
             lastClaude = now
             fetchClaude()
         }
