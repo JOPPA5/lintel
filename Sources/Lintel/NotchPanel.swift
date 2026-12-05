@@ -51,6 +51,10 @@ final class NotchUI: ObservableObject {
     }
 
     var contentSize: CGSize = .zero
+    /// Where the notch and each widget are drawn, in the panel's own coordinates (top-left
+    /// origin). The pointer keeps the panel open only over one of these, not over the
+    /// empty space between or under them.
+    var zones: [String: CGRect] = [:]
 
     func toggleLogin() {
         do {
@@ -144,7 +148,7 @@ final class NotchController {
             debugForceOpen = true
             timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 guard let self else { return }
-                print("expanded=\(self.ui.expanded) content=\(self.ui.contentSize) approvals=\(self.store.approvals.mapValues { $0.map { "\($0.display) [allow=\($0.allowable)]" } }) waiting=\(self.store.waiting)")
+                print("expanded=\(self.ui.expanded) zones=\(self.ui.zones) content=\(self.ui.contentSize) approvals=\(self.store.approvals.mapValues { $0.map { "\($0.display) [allow=\($0.allowable)]" } }) waiting=\(self.store.waiting)")
                 fflush(stdout)
             })
         }
@@ -186,12 +190,17 @@ final class NotchController {
     private func trackMouse() {
         if debugForceOpen { return }
         let m = NSEvent.mouseLocation
-        let size = ui.contentSize == .zero ? ui.notchSize : ui.contentSize
         let fr = panel.frame
-        let rect = NSRect(x: fr.midX - size.width / 2, y: fr.maxY - size.height,
-                          width: size.width, height: size.height + 2)
-            .insetBy(dx: ui.expanded ? -8 : -2, dy: ui.expanded ? -8 : -2)
-        let inside = rect.contains(m)
+        let margin: CGFloat = ui.expanded ? 8 : 2
+        // Collapsed, only the notch counts; open, the notch and both widgets do.
+        var zones = ui.expanded ? Array(ui.zones.values) : ui.zones["notch"].map { [$0] } ?? []
+        if zones.isEmpty {
+            zones = [CGRect(x: (fr.width - ui.notchSize.width) / 2, y: 0, width: ui.notchSize.width, height: ui.notchSize.height)]
+        }
+        let inside = zones.contains { z in
+            NSRect(x: fr.minX + z.minX, y: fr.maxY - z.maxY, width: z.width, height: z.height + 2)
+                .insetBy(dx: -margin, dy: -margin).contains(m)
+        }
 
         if inside {
             leftAt = nil

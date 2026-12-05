@@ -42,7 +42,7 @@ final class PreviewReader {
 
     /// The whole last thing the agent *said* (tool calls skipped), as it wrote it. Read on
     /// demand for the answer widget, not on the poll.
-    static func fullAnswer(path: String, format: Format, limit: Int = 6000) -> String? {
+    static func fullAnswer(path: String, format: Format, limit: Int = 16000) -> String? {
         guard let size = FastFile.size(path),
               let data = FastFile.read(path, from: size > 4_194_304 ? size - 4_194_304 : 0) else { return nil }
         let mark = format == .claude ? claudeMark : codexMark

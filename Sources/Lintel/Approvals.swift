@@ -17,6 +17,8 @@ struct PendingApproval: Identifiable, Hashable {
     let exact: String
     /// One line for the row: `exact` with line breaks shown as ⏎, cut with "…" if long.
     let display: String
+    /// `display` without the tool name, for a row that shows the tool as its own tag.
+    let shown: String
     /// One-click Allow only when what the row shows fully decides what runs:
     /// a Bash call whose only effective field is `command`, short enough to be shown
     /// whole (the row wraps it, no line limit), in printable ASCII with no long runs of
@@ -39,7 +41,8 @@ struct PendingApproval: Identifiable, Hashable {
             .replacingOccurrences(of: "\r", with: " ⏎ ")
             .replacingOccurrences(of: "\t", with: " ⇥ ")
         let truncated = oneLine.count > Self.displayLimit
-        display = "\(tool) · " + (truncated ? String(oneLine.prefix(Self.displayLimit)) + " …" : oneLine)
+        shown = truncated ? String(oneLine.prefix(Self.displayLimit)) + " …" : oneLine
+        display = "\(tool) · " + shown
         allowable = tool == "Bash"
             && Set(input.keys).isSubset(of: Self.bashInert)
             && input["command"] is String

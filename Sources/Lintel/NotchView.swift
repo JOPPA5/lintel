@@ -32,13 +32,15 @@ struct NotchView: View {
             if showSides {
                 AnswerWidget(session: focused, ui: ui, onOpen: { store.open($0) })
                     .frame(width: sideWidth)
+                    .zone("answer", ui)
                     .padding(.top, ui.notchSize.height + 6)
                     .transition(.opacity)
             }
-            notch
+            notch.zone("notch", ui)
             if showSides {
                 NotesWidget(notes: notes, ui: ui, store: store)
                     .frame(width: sideWidth)
+                    .zone("notes", ui)
                     .padding(.top, ui.notchSize.height + 6)
                     .transition(.opacity)
             }
@@ -267,57 +269,35 @@ private struct SessionRow: View {
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            icon.frame(width: 16, height: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(session.title)
-                        .font(.system(size: 12.5, weight: finished || session.state != .idle ? .semibold : .regular))
-                        .foregroundStyle(.white.opacity(session.state == .idle && !finished ? 0.7 : 1))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                icon.frame(width: 16, height: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(session.title)
+                            .font(.system(size: 12.5, weight: finished || session.state != .idle ? .semibold : .regular))
+                            .foregroundStyle(.white.opacity(session.state == .idle && !finished ? 0.7 : 1))
+                            .lineLimit(1)
+                        if pinned {
+                            Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(waitAmber)
+                        }
+                        if noteCount > 0 {
+                            Label("\(noteCount)", systemImage: "note.text")
+                                .labelStyle(.titleAndIcon)
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(waitAmber.opacity(0.9))
+                        }
+                    }
+                    subtitle
+                        .font(.system(size: 10.5))
                         .lineLimit(1)
-                    if pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(waitAmber)
-                    }
-                    if noteCount > 0 {
-                        Label("\(noteCount)", systemImage: "note.text")
-                            .labelStyle(.titleAndIcon)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(waitAmber.opacity(0.9))
-                    }
                 }
-                subtitle
-                    .font(.system(size: 10.5))
-                    .lineLimit(1)
-                if let approval {
-                    // The exact input, whole: wrapped, never cut by the row width, so what
-                    // you allow is everything you read.
-                    Text(approval.display)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 8)
-            if let approval {
-                HStack(spacing: 6) {
-                    if queued > 1 {
-                        Text("1/\(queued)").font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
-                    }
-                    if approval.allowable {
-                        pill("Allow", fill: doneGreen.opacity(0.9), text: .black) { onDecide(approval, .allow) }
-                    } else {
-                        // Too long to show whole, or has hidden characters: review it in Claude.
-                        pill("Review", fill: waitAmber.opacity(0.9), text: .black, action: onOpen)
-                    }
-                    pill("Deny", fill: .white.opacity(0.12), text: denyRed) { onDecide(approval, .deny) }
-                }
-            } else {
-                Text(label)
+                Spacer(minLength: 8)
+                Text(approval == nil ? label : (queued > 1 ? "1 of \(queued)" : "wants to run"))
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(labelColor)
             }
+            if let approval { request(approval) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -341,23 +321,67 @@ private struct SessionRow: View {
             if session.helpers > 0 {
                 Text("+\(session.helpers) agent\(session.helpers == 1 ? "" : "s")").foregroundStyle(.white.opacity(0.38))
             }
-            if approval == nil, let p = session.preview {
+            if approval != nil {
+                Text("·").foregroundStyle(.white.opacity(0.25))
+                Text("waiting for your answer").foregroundStyle(waitAmber.opacity(0.8))
+            } else if let p = session.preview {
                 Text("·").foregroundStyle(.white.opacity(0.25))
                 Text(p).foregroundStyle(.white.opacity(0.55))
             }
         }
     }
 
-    private func pill(_ title: String, fill: Color, text: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(text)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(fill))
+    /// What it wants to run, whole, and the two answers under it.
+    private func request(_ approval: PendingApproval) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(approval.tool.uppercased())
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(waitAmber)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(waitAmber.opacity(0.16)))
+                // The exact input, whole: wrapped, never cut by the row width, so what
+                // you allow is everything you read.
+                Text(approval.shown)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.07)))
+
+            HStack(spacing: 8) {
+                if approval.allowable {
+                    Button { onDecide(approval, .allow) } label: {
+                        answer("Allow", "checkmark", hint: selected ? "⌘Y" : nil)
+                    }
+                    .buttonStyle(AnswerStyle(fill: doneGreen, text: .black))
+                } else {
+                    // Too long to show whole, or has hidden characters: review it in Claude.
+                    Button(action: onOpen) { answer("Review in Claude", "arrow.up.forward", hint: nil) }
+                        .buttonStyle(AnswerStyle(fill: waitAmber, text: .black))
+                }
+                Button { onDecide(approval, .deny) } label: {
+                    answer("Deny", "xmark", hint: selected ? "⌘N" : nil)
+                }
+                .buttonStyle(AnswerStyle(fill: denyRed.opacity(0.16), text: denyRed, stroke: denyRed.opacity(0.35)))
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 26)       // under the title, clear of the state icon
+    }
+
+    private func answer(_ title: String, _ symbol: String, hint: String?) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .bold))
+            Text(title).font(.system(size: 11.5, weight: .semibold))
+            if let hint {
+                Text(hint).font(.system(size: 10, weight: .medium)).opacity(0.55)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var icon: some View {
@@ -386,6 +410,37 @@ private struct SessionRow: View {
         case .working: return .white.opacity(0.55)
         case .waiting: return waitAmber
         case .idle: return finished ? doneGreen : .white.opacity(0.3)
+        }
+    }
+}
+
+/// Allow / Deny: a full-width button that brightens under the pointer and dips when pressed.
+private struct AnswerStyle: ButtonStyle {
+    let fill: Color
+    let text: Color
+    var stroke: Color = .clear
+
+    func makeBody(configuration: Configuration) -> some View {
+        AnswerFace(configuration: configuration, style: self)
+    }
+
+    private struct AnswerFace: View {
+        let configuration: Configuration
+        let style: AnswerStyle
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(style.text)
+                .frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 8).fill(style.fill))
+                .overlay(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(hover ? 0.12 : 0)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.stroke, lineWidth: 1))
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: hover)
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .onHover { hover = $0 }
         }
     }
 }
@@ -653,6 +708,7 @@ private struct AnswerWidget: View {
     @ObservedObject var ui: NotchUI
     let onOpen: (AgentSession) -> Void
     @State private var loaded: (key: String, text: String?)?
+    @State private var height: CGFloat = 60      // of the answer as laid out; it scrolls past 430
 
     private var key: String { (session?.id ?? "") + "|" + (session?.preview ?? "") }
     private var text: String? {
@@ -666,13 +722,21 @@ private struct AnswerWidget: View {
             if let s = session {
                 Text(s.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 if let text {
-                    Text(Self.styled(text))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineSpacing(2)
-                        .lineLimit(26)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    // Short answers size the widget; long ones scroll inside it.
+                    if ui.demoAnswer != nil {
+                        MarkdownView(text)          // image renders cannot draw a scroll view
+                    } else {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            MarkdownView(text)
+                                .padding(.trailing, 6)
+                                .background(GeometryReader { g in
+                                    Color.clear
+                                        .onAppear { height = g.size.height }
+                                        .onChange(of: g.size.height) { _, h in height = h }
+                                })
+                        }
+                        .frame(height: min(max(height, 20), 430))
+                    }
                 } else {
                     Text(s.state == .working ? "Still working — nothing said yet." : "No answer to show.")
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
@@ -695,18 +759,6 @@ private struct AnswerWidget: View {
             let t = await Task.detached(priority: .utility) { PreviewReader.fullAnswer(path: path, format: format) }.value
             loaded = (k, t)
         }
-    }
-
-    /// Bold, italics and code are drawn; line breaks are kept as written.
-    static func styled(_ s: String) -> AttributedString {
-        let plain = s.replacingOccurrences(of: #"(?m)^#{1,6}\s*"#, with: "", options: .regularExpression)
-        guard var out = try? AttributedString(markdown: plain,
-                                              options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        else { return AttributedString(plain) }
-        // The answer is text an agent wrote, possibly from a page it read: its links must
-        // not be clickable here (any scheme, any target). They stay as plain words.
-        for run in out.runs where run.link != nil { out[run.range].link = nil }
-        return out
     }
 }
 
@@ -862,5 +914,17 @@ private struct NotesWidget: View {
         else if let link = n.link, let url = URL(string: link), let app = n.appBundleID {
             Opener.open(.url(url, appBundleID: app))
         }
+    }
+}
+
+private extension View {
+    /// Reports where this view is drawn, so the pointer tracking knows its exact shape.
+    func zone(_ name: String, _ ui: NotchUI) -> some View {
+        background(GeometryReader { g in
+            Color.clear
+                .onAppear { ui.zones[name] = g.frame(in: .global) }
+                .onChange(of: g.frame(in: .global)) { _, f in ui.zones[name] = f }
+                .onDisappear { ui.zones[name] = nil }
+        })
     }
 }

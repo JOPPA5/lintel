@@ -68,12 +68,20 @@ enum Demo {
         wide.demoAnswer = """
         All 214 tests pass now.
 
-        The flaky one was **checkout applies coupon**: two tests shared one cart, so whichever ran second saw the other's items. Each test now builds its own cart.
+        ## What was wrong
+        **checkout applies coupon** shared one cart with another test, so whichever ran second saw the other's items. Each test now builds its own cart.
+
+        | Run | Before | After |
+        |---|---|---|
+        | 20 in a row | 3 failed | 0 failed |
+        | Suite time | 48 s | 46 s |
+
+        ```
+        npm test -- checkout
+        ```
 
         - Changed `tests/checkout/helpers.ts` and 3 test files
-        - Ran the suite 20 times in a row, no failures
-
-        Not done: the same pattern exists in the wishlist tests.
+        - Not done: the wishlist tests have the same pattern
         """
         write(MacBackdrop(height: 500) { NotchView(store: store, ui: wide, usage: usage, notes: notes) }, "\(dir)/parallel.png")
     }
