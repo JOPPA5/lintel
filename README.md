@@ -146,6 +146,10 @@ LINTEL_DEBUG=1 .build/release/Lintel       # keep the panel open and log its sta
 
 Swift Package, SwiftUI + AppKit, no dependencies.
 
+## License
+
+[MIT](LICENSE)
+
 ---
 
 Lintel is an independent project. It is not affiliated with or endorsed by Anthropic or
