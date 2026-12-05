@@ -150,9 +150,11 @@ final class RolloutTracker {
         return (e.working, e.at)
     }
 
-    private func scan(_ line: Data, into e: inout Entry) {
-        // Marker lines are short; skip the big ones (tool output, file dumps) cheaply.
-        guard line.count < 16_384 else { return }
+    private func scan(_ whole: Data, into e: inout Entry) {
+        // The marker and the timestamp sit at the start of the line, so only the head is
+        // searched: big lines (tool output, file dumps) stay cheap, and a turn that ends
+        // with a long last message (it is carried in `task_complete`) is still seen.
+        let line = whole.prefix(1024)
         let isStart = Self.started.contains { line.range(of: $0) != nil }
         let isEnd = !isStart && Self.ended.contains { line.range(of: $0) != nil }
         guard isStart || isEnd else { return }
