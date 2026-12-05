@@ -697,12 +697,16 @@ private struct AnswerWidget: View {
         }
     }
 
-    /// Bold, italics, code and links are drawn; line breaks are kept as written.
+    /// Bold, italics and code are drawn; line breaks are kept as written.
     static func styled(_ s: String) -> AttributedString {
         let plain = s.replacingOccurrences(of: #"(?m)^#{1,6}\s*"#, with: "", options: .regularExpression)
-        return (try? AttributedString(markdown: plain,
-                                      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(plain)
+        guard var out = try? AttributedString(markdown: plain,
+                                              options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        else { return AttributedString(plain) }
+        // The answer is text an agent wrote, possibly from a page it read: its links must
+        // not be clickable here (any scheme, any target). They stay as plain words.
+        for run in out.runs where run.link != nil { out[run.range].link = nil }
+        return out
     }
 }
 
