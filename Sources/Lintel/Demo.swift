@@ -70,6 +70,11 @@ enum Demo {
         peek.peek = Peek(session: sessions.first { $0.id == "claude:flaky" }!, needsYou: false)
         write(MacBackdrop(height: 190) { NotchView(store: store, ui: peek, usage: usage, notes: notes, prs: prs) }, "\(dir)/peek.png")
 
+        let toast = NotchUI(); toast.persists = false; toast.parallel = false; toast.notchSize = notch
+        toast.toast = "Copied — paste into the chat with ⌘V, then Return"
+        write(MacBackdrop(height: 150) { NotchView(store: store, ui: toast, usage: usage, notes: notes, prs: prs) },
+              "\(dir)/toast.png")
+
         let expanded = NotchUI(); expanded.notchSize = notch; expanded.expanded = true
         expanded.persists = false; expanded.parallel = false
         write(MacBackdrop(height: 560) { NotchView(store: store, ui: expanded, usage: usage, notes: notes, prs: prs) }, "\(dir)/open.png")

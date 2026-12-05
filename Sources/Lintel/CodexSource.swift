@@ -53,7 +53,8 @@ final class CodexSource {
                 helpers: helpers[r.id] ?? 0,
                 open: .url(URL(string: "codex://threads/\(r.id)")!, appBundleID: Self.bundleID),
                 preview: previews.preview(path: r.rollout, format: .codex),
-                transcript: r.rollout
+                transcript: r.rollout,
+                cwd: r.cwd.isEmpty ? nil : r.cwd
             ))
             if out.count >= 8 { break }
         }

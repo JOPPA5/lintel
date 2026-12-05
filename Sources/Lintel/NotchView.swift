@@ -64,12 +64,12 @@ struct NotchView: View {
 
     private var width: CGFloat {
         if ui.expanded { return expandedWidth }
-        if ui.peek != nil { return max(peekWidth, ui.notchSize.width + wing * 2) }
+        if ui.peek != nil || ui.toast != nil { return max(peekWidth, ui.notchSize.width + wing * 2) }
         return ui.notchSize.width + wing * 2
     }
 
     private var notch: some View {
-        let radius: CGFloat = ui.expanded ? 20 : (ui.peek != nil ? 16 : 10)
+        let radius: CGFloat = ui.expanded ? 20 : (ui.peek != nil || ui.toast != nil ? 16 : 10)
         return VStack(spacing: 0) {
             bar
             if ui.expanded {
@@ -77,6 +77,15 @@ struct NotchView: View {
             } else if let peek = ui.peek {
                 PeekView(peek: peek) { store.open(peek.session); ui.peek = nil }
                     .transition(.opacity.combined(with: .move(edge: .top)))
+            } else if let toast = ui.toast {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.on.clipboard").foregroundStyle(.white.opacity(0.6))
+                    Text(toast).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 10)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .frame(width: width)
@@ -84,6 +93,7 @@ struct NotchView: View {
         .clipShape(NotchShape(radius: radius))
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.peek)
+        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.toast)
     }
 
     // Beside the camera: working on the left; needs-you (amber) and finished (green) on the right.
@@ -219,6 +229,17 @@ struct NotchView: View {
 
 /// One state group; draws nothing when empty.
 private struct StateGroup: View {
+    static func loopText(_ every: String?) -> String {
+        "/loop " + (every.map { $0 + " " } ?? "") + "Check on this task and continue it. Stop the loop when it is done."
+    }
+
+    /// Clipboard + open + a line under the notch saying what to do.
+    private func handOver(_ s: AgentSession, _ text: String) {
+        NoteMover.toClipboard(text)
+        store.open(s)
+        ui.showToast("Copied — paste into the chat with ⌘V, then Return")
+    }
+
     let title: String?
     let tint: Color
     let items: [AgentSession]
@@ -254,6 +275,23 @@ private struct StateGroup: View {
                             Button(notes.pinned.contains(s.id) ? "Unpin" : "Pin") { notes.togglePin(s.id) }
                             Button("Add note…") { ui.parallel = true; ui.compose = Compose(session: s, todo: false) }
                             Button("Add todo…") { ui.parallel = true; ui.compose = Compose(session: s, todo: true) }
+                            if s.provider == .claude {
+                                Divider()
+                                // A running chat cannot be typed into from outside, so these
+                                // put the message on the clipboard and open the chat.
+                                Menu("Make it a loop") {
+                                    Button("Every 5 minutes") { handOver(s, Self.loopText("5m")) }
+                                    Button("Every 15 minutes") { handOver(s, Self.loopText("15m")) }
+                                    Button("Every hour") { handOver(s, Self.loopText("1h")) }
+                                    Button("Let Claude pace it") { handOver(s, Self.loopText(nil)) }
+                                }
+                                if case .url = s.open {
+                                    Button("Move to the cloud") { handOver(s, "Move this session to the cloud.") }
+                                }
+                                if let cwd = s.cwd {
+                                    Button("New chat in this folder") { if NoteMover.newClaudeChat(in: cwd) { ui.dismiss?() } }
+                                }
+                            }
                             Divider()
                             Button("Open session") { store.open(s) }
                         }
@@ -955,7 +993,7 @@ private struct NotesWidget: View {
         if let live {
             NoteMover.toClipboard(n.text)
             store.open(live)
-            ui.say("Copied — paste into the chat with ⌘V")
+            ui.showToast("Note copied — paste into the chat with ⌘V")
         } else if newChat(n.text) {
             ui.say("Opened a new chat with the text")
         } else {

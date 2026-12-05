@@ -40,6 +40,11 @@ you point at, and your own notes and todos:
   its own group, shows when its next run is due, and does not ring "finished" after every turn.
 - **Pull requests** (optional): your open pull requests and the ones waiting for your review,
   with checks and review state. Needs the [GitHub CLI](https://cli.github.com) (`gh`), signed in.
+- **Quick actions** on a Claude session (right-click): make it a loop, move it to the cloud,
+  or start a new chat in its folder. A running chat cannot be typed into from outside, so the
+  first two copy the message, open the chat and tell you to paste:
+
+  ![Lintel hint after a quick action](docs/toast.png)
 - **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,

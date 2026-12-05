@@ -130,6 +130,17 @@ enum NoteMover {
         return true
     }
 
+    /// A new, empty Claude Code chat in a folder.
+    @discardableResult
+    static func newClaudeChat(in folder: String) -> Bool {
+        var c = URLComponents()
+        c.scheme = "claude"; c.host = "code"; c.path = "/new"
+        c.queryItems = [URLQueryItem(name: "folder", value: folder)]
+        guard let url = c.url else { return false }
+        Opener.open(.url(url, appBundleID: "com.anthropic.claudefordesktop"))
+        return true
+    }
+
     /// An existing chat cannot be typed into from outside: the text goes to the
     /// clipboard and the chat opens, ready for ⌘V.
     static func toClipboard(_ text: String) {

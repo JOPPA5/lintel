@@ -36,6 +36,19 @@ final class NotchUI: ObservableObject {
     @Published var compose: Compose? { didSet { if compose != nil { wantsKey?() } } }
     @Published var draft = ""
     @Published var flash: String?         // one line of feedback in the notes widget
+    @Published var toast: String?         // one line under the closed notch, after an action that closed it
+    private var toastToken = 0
+
+    /// Shown under the closed notch for a few seconds: the panel has just closed behind an
+    /// action, and this is where the user learns what to do next.
+    func showToast(_ text: String) {
+        toastToken += 1
+        let token = toastToken
+        toast = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if self?.toastToken == token { self?.toast = nil }
+        }
+    }
     var persists = true                   // false in image renders: they must not change settings
     /// Answers already read, by session and the preview they belong to: pointing back at a
     /// row shows its answer at once.
@@ -207,6 +220,7 @@ final class NotchController {
         ui.expanded = open
         if open {
             ui.peek = nil
+            ui.toast = nil
             usageArmed = true      // the keychain prompt (if any) comes when you first look
             usage.refresh()
             if ui.parallel { prs.refresh() }      // only while its widget can be seen

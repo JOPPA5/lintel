@@ -82,7 +82,8 @@ final class ClaudeSource {
                 open: target,
                 preview: transcriptPath.flatMap { previews.preview(path: $0, format: .claude) },
                 transcript: transcriptPath,
-                loop: transcriptPath.flatMap { previews.loop(path: $0) }
+                loop: transcriptPath.flatMap { previews.loop(path: $0) },
+                cwd: f.cwd
             )
             // Two status files can name one session (resumed in a second process, or a
             // stale file whose pid was reused). One row per session: the newer status.

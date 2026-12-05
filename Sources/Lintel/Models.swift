@@ -44,6 +44,7 @@ struct AgentSession: Identifiable, Hashable {
     var preview: String? = nil   // last message, or the tool about to run
     var transcript: String? = nil   // file the full last answer can be read from
     var loop: LoopInfo? = nil       // set while the session is running itself in a loop
+    var cwd: String? = nil          // the folder it works in
 
     /// Looping and not asking for anything: shown in purple, in its own group.
     var isLooping: Bool { state != .waiting && loop?.isLive() == true }
