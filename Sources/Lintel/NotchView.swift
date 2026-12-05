@@ -131,8 +131,14 @@ struct NotchView: View {
             if shown <= 8 {
                 list
             } else {
-                ScrollView(.vertical, showsIndicators: false) { list }
-                    .frame(height: 440)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) { list }
+                        .frame(height: 440)
+                        // The keyboard can select a row below the fold: bring it into view.
+                        .onChange(of: ui.selectedID) { _, id in
+                            if let id { proxy.scrollTo(id) }
+                        }
+                }
             }
 
             UsageFooter(usage: usage)
@@ -192,6 +198,7 @@ private struct StateGroup: View {
                                selected: ui.selectedID == s.id,
                                onOpen: { store.open(s) },
                                onDecide: { p, d in store.decide(p, d) })
+                        .id(s.id)
                 }
             }
         }

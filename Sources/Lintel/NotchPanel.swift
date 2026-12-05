@@ -211,6 +211,9 @@ final class NotchController {
             let s = selected.flatMap { store.approvals[$0.nativeID] != nil ? $0 : nil }
                 ?? order.first { store.approvals[$0.nativeID] != nil }
             if let s, let p = store.approvals[s.nativeID]?.first {
+                // A long list scrolls, so a request on another row than the selected one
+                // may be out of view: select it (which scrolls to it), answer on the next press.
+                if s.id != ui.selectedID && order.count > 8 { ui.selectedID = s.id; break }
                 store.decide(p, e.charactersIgnoringModifiers?.lowercased() == "y" ? .allow : .deny)
             }
         default:
