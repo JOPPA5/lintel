@@ -148,7 +148,8 @@ Swift Package, SwiftUI + AppKit, no dependencies.
 
 ## License
 
-[MIT](LICENSE)
+[PolyForm Noncommercial 1.0.0](LICENSE): free to use, change and share for any noncommercial
+purpose. Commercial use is not allowed without the author's permission.
 
 ---
 
