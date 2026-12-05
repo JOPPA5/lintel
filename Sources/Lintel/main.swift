@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+// Both ends of the hook socket write to a peer that may have gone away (the hook timed
+// out, the app closed an oversized request). That must be a failed write, not the
+// default SIGPIPE, which would kill the app or the hook.
+signal(SIGPIPE, SIG_IGN)
+
 // `Lintel --hook`: run by Claude Code as a PermissionRequest hook (see README).
 if CommandLine.arguments.contains("--hook") {
     HookClient.run()
