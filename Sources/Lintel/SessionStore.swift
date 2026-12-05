@@ -25,6 +25,7 @@ final class SessionStore: ObservableObject {
     private var raw: [AgentSession] = []
     private var last: [String: RunState] = [:]
     private var firstPoll = true
+    private var loaded = false     // the sources have been read at least once
     private var polling = false
     private var timer: Timer?
 
@@ -35,7 +36,9 @@ final class SessionStore: ObservableObject {
         approvalServer.onChange = { [weak self] list in
             guard let self else { return }
             self.approvals = Dictionary(grouping: list.sorted { $0.arrived < $1.arrived }, by: \.sessionID)
-            self.rebuild()
+            // Before the first read there is nothing to merge into, and a rebuild would
+            // use up `firstPoll` on an empty list.
+            if self.loaded { self.rebuild() }
         }
         approvalServer.start()
         poll()
@@ -50,6 +53,7 @@ final class SessionStore: ObservableObject {
             let fresh = claude.read() + codex.read()
             DispatchQueue.main.async {
                 self.raw = fresh
+                self.loaded = true
                 self.releaseUnshown(readAt: readAt)
                 self.rebuild()
                 self.polling = false
@@ -65,7 +69,7 @@ final class SessionStore: ObservableObject {
     }
 
     /// Synchronous load, used by `--snapshot`.
-    func loadNow() { raw = claude.read() + codex.read(); rebuild() }
+    func loadNow() { raw = claude.read() + codex.read(); loaded = true; rebuild() }
 
     func open(_ s: AgentSession) {
         for p in approvals[s.nativeID] ?? [] { approvalServer.respond(p.id, .ask) }   // review them in Claude
