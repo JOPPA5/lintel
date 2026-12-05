@@ -73,6 +73,10 @@ final class NotchController {
         panel.isMovable = false
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
+        // Key only when the shortcut asks for it. Otherwise a click on Allow, Deny, the
+        // bell or "Idle" made the panel key, and typing went to it instead of the app in
+        // front until the user clicked elsewhere.
+        panel.becomesKeyOnlyIfNeeded = true
 
         let root = NotchView(store: store, ui: ui, usage: usage)
         let host = FirstMouseHostingView(rootView: root)
@@ -160,7 +164,11 @@ final class NotchController {
             setExpanded(true)
         } else if ui.expanded && !ui.keyboardMode {
             if leftAt == nil { leftAt = Date() }
-            if Date().timeIntervalSince(leftAt!) > 0.35 { setExpanded(false); leftAt = nil }
+            if Date().timeIntervalSince(leftAt!) > 0.35 {
+                setExpanded(false); leftAt = nil
+                // A click that did need the keyboard (selecting text) must not keep it.
+                if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+            }
         }
         let ignore = !inside
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
