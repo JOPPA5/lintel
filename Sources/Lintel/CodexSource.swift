@@ -52,7 +52,8 @@ final class CodexSource {
                 changedAt: t.at ?? r.updated,
                 helpers: helpers[r.id] ?? 0,
                 open: .url(URL(string: "codex://threads/\(r.id)")!, appBundleID: Self.bundleID),
-                preview: previews.preview(path: r.rollout, format: .codex)
+                preview: previews.preview(path: r.rollout, format: .codex),
+                transcript: r.rollout
             ))
             if out.count >= 8 { break }
         }

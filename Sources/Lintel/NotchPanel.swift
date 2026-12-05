@@ -3,6 +3,12 @@ import Carbon
 import ServiceManagement
 import SwiftUI
 
+/// A note being written in the panel, for one session or for none.
+struct Compose: Equatable {
+    var session: AgentSession?
+    var todo: Bool
+}
+
 struct Peek: Equatable {
     let session: AgentSession
     let needsYou: Bool
@@ -22,6 +28,27 @@ final class NotchUI: ObservableObject {
         didSet { UserDefaults.standard.set(soundOn, forKey: "soundOn") }
     }
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled
+    /// Parallel view: the answer widget left of the notch and the notes widget right of it.
+    @Published var parallel = UserDefaults.standard.bool(forKey: "parallel") {
+        didSet { if persists { UserDefaults.standard.set(parallel, forKey: "parallel") } }
+    }
+    @Published var focusID: String?       // the row last pointed at: its answer is shown
+    @Published var compose: Compose? { didSet { if compose != nil { wantsKey?() } } }
+    @Published var draft = ""
+    @Published var flash: String?         // one line of feedback in the notes widget
+    var persists = true                   // false in image renders: they must not change settings
+    var demoAnswer: String?               // fixed text for the README renderer
+    var wantsKey: (() -> Void)?           // typing needs the panel to be key
+    private var flashToken = 0
+
+    func say(_ text: String) {
+        flashToken += 1
+        let token = flashToken
+        flash = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if self?.flashToken == token { self?.flash = nil }
+        }
+    }
 
     var contentSize: CGSize = .zero
 
@@ -54,17 +81,19 @@ final class NotchController {
     private let ui = NotchUI()
     private let store: SessionStore
     private let usage: UsageStore
+    private let notes: NotesStore
     private var leftAt: Date?
     private var timers: [Timer] = []
     private var hotKey: HotKey?
     private var peekToken = 0
     private var usageArmed = false
     private var debugForceOpen = false
-    private static let canvas = CGSize(width: 580, height: 680)
+    private static let canvas = CGSize(width: 1120, height: 680)
 
-    init(store: SessionStore, usage: UsageStore) {
+    init(store: SessionStore, usage: UsageStore, notes: NotesStore) {
         self.store = store
         self.usage = usage
+        self.notes = notes
         panel = KeyablePanel(contentRect: NSRect(origin: .zero, size: Self.canvas),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
@@ -81,7 +110,7 @@ final class NotchController {
         // front until the user clicked elsewhere.
         panel.becomesKeyOnlyIfNeeded = true
 
-        let root = NotchView(store: store, ui: ui, usage: usage)
+        let root = NotchView(store: store, ui: ui, usage: usage, notes: notes)
         let host = FirstMouseHostingView(rootView: root)
         host.sizingOptions = []
         panel.contentView = host
@@ -94,8 +123,10 @@ final class NotchController {
             self?.place()
         }
         nc.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.ui.compose = nil            // the draft text stays for next time
             self?.closeKeyboardMode()
         }
+        ui.wantsKey = { [weak self] in self?.panel.makeKeyAndOrderFront(nil) }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, self.panel.isKeyWindow else { return e }
             return self.handleKey(e) ? nil : e
@@ -165,7 +196,7 @@ final class NotchController {
         if inside {
             leftAt = nil
             setExpanded(true)
-        } else if ui.expanded && !ui.keyboardMode {
+        } else if ui.expanded && !ui.keyboardMode && ui.compose == nil {   // never close under a note being typed
             if leftAt == nil { leftAt = Date() }
             if Date().timeIntervalSince(leftAt!) > 0.35 {
                 setExpanded(false); leftAt = nil
@@ -183,7 +214,7 @@ final class NotchController {
         if ui.keyboardMode { closeKeyboardMode(); return }
         ui.keyboardMode = true
         setExpanded(true)
-        ui.selectedID = store.visibleOrder(showIdle: ui.showIdle).first?.id
+        ui.selectedID = store.visibleOrder(showIdle: ui.showIdle, pinned: notes.pinned).first?.id
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -196,7 +227,12 @@ final class NotchController {
     }
 
     private func handleKey(_ e: NSEvent) -> Bool {
-        let order = store.visibleOrder(showIdle: ui.showIdle)
+        if ui.compose != nil {
+            // Typing a note: every key belongs to the text field, except Esc, which cancels.
+            if e.keyCode == 53 { ui.compose = nil; return true }
+            return false
+        }
+        let order = store.visibleOrder(showIdle: ui.showIdle, pinned: notes.pinned)
         let idx = order.firstIndex { $0.id == ui.selectedID }
         let selected = idx.map { order[$0] }
         let cmd = e.modifierFlags.contains(.command)

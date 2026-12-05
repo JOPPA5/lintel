@@ -21,6 +21,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>Lintel creates a note in Notes when you move one there.</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP" >/dev/null

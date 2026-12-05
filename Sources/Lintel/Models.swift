@@ -28,6 +28,7 @@ struct AgentSession: Identifiable, Hashable {
     var detail: String? = nil // what a waiting session needs: approve / question
     let open: OpenTarget
     var preview: String? = nil   // last message, or the tool about to run
+    var transcript: String? = nil   // file the full last answer can be read from
 
     /// The id the agent itself uses (Claude session id / Codex thread id).
     var nativeID: String { String(id.drop(while: { $0 != ":" }).dropFirst()) }

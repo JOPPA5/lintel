@@ -69,6 +69,7 @@ final class ClaudeSource {
                 detail = w.contains("permission") ? "approve" : w.contains("input") ? "question" : w.isEmpty ? nil : w
             }
 
+            let transcriptPath = transcript(for: f.sessionId)
             let session = AgentSession(
                 id: "claude:\(f.sessionId)",
                 provider: .claude,
@@ -79,7 +80,8 @@ final class ClaudeSource {
                 helpers: 0,
                 detail: detail,
                 open: target,
-                preview: transcript(for: f.sessionId).flatMap { previews.preview(path: $0, format: .claude) }
+                preview: transcriptPath.flatMap { previews.preview(path: $0, format: .claude) },
+                transcript: transcriptPath
             )
             // Two status files can name one session (resumed in a second process, or a
             // stale file whose pid was reused). One row per session: the newer status.

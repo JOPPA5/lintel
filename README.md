@@ -16,6 +16,11 @@ When a session finishes or starts waiting for you, a short banner drops out of t
 
 ![Lintel banner for a finished session](docs/peek.png)
 
+Tick **Parallel** and two widgets open beside the notch: the whole last answer of the session
+you point at, and your own notes and todos:
+
+![Lintel parallel view: the answer on the left, notes on the right](docs/parallel.png)
+
 <sub>Images are rendered from the app's own views with sample sessions (`Lintel --demo docs`).</sub>
 
 ## Features
@@ -26,6 +31,11 @@ When a session finishes or starts waiting for you, a short banner drops out of t
 - **Last message preview** under each session, or the command it is about to run.
 - **A heads-up when something finishes or needs you**: a short banner drops out of the notch
   and a sound plays (skipped when that app is already in front; the bell turns it off).
+- **Read the answer without opening the chat**: in parallel view the left widget shows the
+  whole last message of the session under your pointer (tool calls left out).
+- **Notes, todos and pins**: right-click a session to pin it or write a note or a todo on it.
+  Move a note to Apple Notes, paste it into the chat it belongs to, or start a new Claude chat
+  with it. Notes stay in `~/Library/Application Support/Lintel/notes.json` on your Mac.
 - **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,

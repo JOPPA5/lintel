@@ -40,16 +40,42 @@ enum Demo {
             codex: [Meter(label: "week", percent: 22, resetsAt: now.addingTimeInterval(5 * 86400 + 600))])
 
         let notch = CGSize(width: 185, height: 38)
+        let notes = NotesStore(persist: false)
+        notes.setDemo(notes: [
+            Note(text: "Show variant B to the team before merging", todo: false,
+                 created: now.addingTimeInterval(-600), sessionID: "claude:landing", sessionTitle: "Landing page polish"),
+            Note(text: "Run the migration on staging first", todo: true,
+                 created: now.addingTimeInterval(-1200), sessionID: "claude:migr", sessionTitle: "Postgres migration"),
+            Note(text: "Ask about the rate limit numbers", todo: true, created: now.addingTimeInterval(-3000)),
+            Note(text: "Export icons at 1024 too", todo: true, done: true,
+                 created: now.addingTimeInterval(-9000), sessionID: "claude:icons", sessionTitle: "App icon variants"),
+        ], pinned: ["claude:migr"])
 
-        let collapsed = NotchUI(); collapsed.notchSize = notch
-        write(MacBackdrop(height: 150) { NotchView(store: store, ui: collapsed, usage: usage) }, "\(dir)/collapsed.png")
+        let collapsed = NotchUI(); collapsed.persists = false; collapsed.parallel = false; collapsed.notchSize = notch
+        write(MacBackdrop(height: 150) { NotchView(store: store, ui: collapsed, usage: usage, notes: notes) }, "\(dir)/collapsed.png")
 
-        let peek = NotchUI(); peek.notchSize = notch
+        let peek = NotchUI(); peek.persists = false; peek.parallel = false; peek.notchSize = notch
         peek.peek = Peek(session: sessions[3], needsYou: false)
-        write(MacBackdrop(height: 190) { NotchView(store: store, ui: peek, usage: usage) }, "\(dir)/peek.png")
+        write(MacBackdrop(height: 190) { NotchView(store: store, ui: peek, usage: usage, notes: notes) }, "\(dir)/peek.png")
 
         let expanded = NotchUI(); expanded.notchSize = notch; expanded.expanded = true
-        write(MacBackdrop(height: 440) { NotchView(store: store, ui: expanded, usage: usage) }, "\(dir)/open.png")
+        expanded.persists = false; expanded.parallel = false
+        write(MacBackdrop(height: 500) { NotchView(store: store, ui: expanded, usage: usage, notes: notes) }, "\(dir)/open.png")
+
+        let wide = NotchUI(); wide.notchSize = notch; wide.expanded = true
+        wide.persists = false; wide.parallel = true
+        wide.focusID = "claude:flaky"
+        wide.demoAnswer = """
+        All 214 tests pass now.
+
+        The flaky one was **checkout applies coupon**: two tests shared one cart, so whichever ran second saw the other's items. Each test now builds its own cart.
+
+        - Changed `tests/checkout/helpers.ts` and 3 test files
+        - Ran the suite 20 times in a row, no failures
+
+        Not done: the same pattern exists in the wishlist tests.
+        """
+        write(MacBackdrop(height: 500) { NotchView(store: store, ui: wide, usage: usage, notes: notes) }, "\(dir)/parallel.png")
     }
 
     private static func write<V: View>(_ view: V, _ path: String) {

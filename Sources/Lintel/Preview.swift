@@ -40,6 +40,35 @@ final class PreviewReader {
         }
     }
 
+    /// The whole last thing the agent *said* (tool calls skipped), as it wrote it. Read on
+    /// demand for the answer widget, not on the poll.
+    static func fullAnswer(path: String, format: Format, limit: Int = 6000) -> String? {
+        guard let size = FastFile.size(path),
+              let data = FastFile.read(path, from: size > 4_194_304 ? size - 4_194_304 : 0) else { return nil }
+        let mark = format == .claude ? claudeMark : codexMark
+        for line in data.split(separator: 0x0A).reversed() {
+            guard line.count < 1_500_000, line.range(of: mark) != nil,
+                  let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            let content: [[String: Any]]
+            switch format {
+            case .claude:
+                guard obj["isSidechain"] as? Bool != true, let msg = obj["message"] as? [String: Any],
+                      let c = msg["content"] as? [[String: Any]] else { continue }
+                content = c
+            case .codex:
+                guard let p = obj["payload"] as? [String: Any], p["type"] as? String == "message",
+                      let c = p["content"] as? [[String: Any]] else { continue }
+                content = c
+            }
+            let text = content.compactMap { b -> String? in
+                guard let t = b["type"] as? String, t == "text" || t == "output_text" else { return nil }
+                return b["text"] as? String
+            }.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text.count > limit ? String(text.prefix(limit)) + " …" : text }
+        }
+        return nil
+    }
+
     private static let claudeMark = Data(#""type":"assistant""#.utf8)
     private static let codexMark = Data(#""role":"assistant""#.utf8)
 

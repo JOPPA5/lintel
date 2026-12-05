@@ -8,13 +8,42 @@ struct NotchView: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var ui: NotchUI
     @ObservedObject var usage: UsageStore
+    @ObservedObject var notes: NotesStore
 
     private let wing: CGFloat = 62
     private let expandedWidth: CGFloat = 460
     private let peekWidth: CGFloat = 380
+    private let sideWidth: CGFloat = 300
+
+    private var showSides: Bool { ui.expanded && ui.parallel }
+
+    /// The session whose answer the left widget shows: the row last pointed at, else the
+    /// newest finished one, else the first row.
+    private var focused: AgentSession? {
+        store.sessions.first { $0.id == ui.focusID }
+            ?? store.sessions.first { store.finished.contains($0.id) }
+            ?? store.sessions.first
+    }
 
     var body: some View {
-        notch
+        // Parallel view: two floating widgets beside the notch, equal widths so the notch
+        // stays on the camera.
+        HStack(alignment: .top, spacing: 10) {
+            if showSides {
+                AnswerWidget(session: focused, ui: ui, onOpen: { store.open($0) })
+                    .frame(width: sideWidth)
+                    .padding(.top, ui.notchSize.height + 6)
+                    .transition(.opacity)
+            }
+            notch
+            if showSides {
+                NotesWidget(notes: notes, ui: ui, store: store)
+                    .frame(width: sideWidth)
+                    .padding(.top, ui.notchSize.height + 6)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: showSides)
             // The hover zone follows this measured size. (A preference key never fired
             // inside the NSHostingView here, so the size is pushed straight from the reader.)
             .background(GeometryReader { g in
@@ -91,8 +120,10 @@ struct NotchView: View {
         let needs = store.sessions.filter { $0.state == .waiting }
         let active = store.sessions.filter { $0.state == .working }
         let done = store.sessions.filter { $0.state == .idle && store.finished.contains($0.id) }
-        let idle = store.sessions.filter { $0.state == .idle && !store.finished.contains($0.id) }
-        let shown = needs.count + active.count + done.count + (ui.showIdle ? idle.count : 0)
+        let quiet = store.sessions.filter { $0.state == .idle && !store.finished.contains($0.id) }
+        let kept = quiet.filter { notes.pinned.contains($0.id) }      // pinned: never folded away
+        let idle = quiet.filter { !notes.pinned.contains($0.id) }
+        let shown = needs.count + active.count + done.count + kept.count + (ui.showIdle ? idle.count : 0)
 
         return VStack(alignment: .leading, spacing: 10) {
             let list = VStack(alignment: .leading, spacing: 12) {
@@ -102,9 +133,10 @@ struct NotchView: View {
                         .foregroundStyle(.white.opacity(0.35))
                         .padding(.horizontal, 8)
                 }
-                StateGroup(title: "Needs you", tint: waitAmber, items: needs, store: store, ui: ui)
-                StateGroup(title: "Active", tint: .white.opacity(0.6), items: active, store: store, ui: ui)
-                StateGroup(title: "Finished", tint: doneGreen, items: done, store: store, ui: ui)
+                StateGroup(title: "Needs you", tint: waitAmber, items: needs, store: store, ui: ui, notes: notes)
+                StateGroup(title: "Active", tint: .white.opacity(0.6), items: active, store: store, ui: ui, notes: notes)
+                StateGroup(title: "Finished", tint: doneGreen, items: done, store: store, ui: ui, notes: notes)
+                StateGroup(title: "Pinned", tint: .white.opacity(0.6), items: kept, store: store, ui: ui, notes: notes)
                 if !idle.isEmpty {
                     Button {
                         ui.showIdle.toggle()
@@ -122,7 +154,7 @@ struct NotchView: View {
                     }
                     .buttonStyle(.plain)
                     if ui.showIdle {
-                        StateGroup(title: nil, tint: .clear, items: idle, store: store, ui: ui)
+                        StateGroup(title: nil, tint: .clear, items: idle, store: store, ui: ui, notes: notes)
                             .padding(.top, -8)
                     }
                 }
@@ -159,6 +191,11 @@ struct NotchView: View {
                 Label("Login", systemImage: ui.openAtLogin ? "checkmark.square.fill" : "square")
             }
             .help("Open Lintel at login")
+            Button { ui.parallel.toggle() } label: {
+                Label(notes.open > 0 && !ui.parallel ? "Parallel · \(notes.open)" : "Parallel",
+                      systemImage: ui.parallel ? "checkmark.square.fill" : "square")
+            }
+            .help("Parallel view: the full answer on the left, your notes on the right")
             Spacer()
             Text(ui.keyboardMode ? "↑↓ select · ↩ open · ⌘Y allow · ⌘N deny · esc" : "⌃⌥N")
                 .foregroundStyle(.white.opacity(0.3))
@@ -178,6 +215,7 @@ private struct StateGroup: View {
     let items: [AgentSession]
     @ObservedObject var store: SessionStore
     @ObservedObject var ui: NotchUI
+    @ObservedObject var notes: NotesStore
 
     var body: some View {
         if !items.isEmpty {
@@ -196,9 +234,19 @@ private struct StateGroup: View {
                                approval: queue.first,
                                queued: queue.count,
                                selected: ui.selectedID == s.id,
+                               pinned: notes.pinned.contains(s.id),
+                               noteCount: notes.count(for: s.id),
                                onOpen: { store.open(s) },
-                               onDecide: { p, d in store.decide(p, d) })
+                               onDecide: { p, d in store.decide(p, d) },
+                               onPoint: { ui.focusID = s.id })
                         .id(s.id)
+                        .contextMenu {
+                            Button(notes.pinned.contains(s.id) ? "Unpin" : "Pin") { notes.togglePin(s.id) }
+                            Button("Add note…") { ui.parallel = true; ui.compose = Compose(session: s, todo: false) }
+                            Button("Add todo…") { ui.parallel = true; ui.compose = Compose(session: s, todo: true) }
+                            Divider()
+                            Button("Open session") { store.open(s) }
+                        }
                 }
             }
         }
@@ -211,18 +259,32 @@ private struct SessionRow: View {
     let approval: PendingApproval?
     let queued: Int
     let selected: Bool
+    let pinned: Bool
+    let noteCount: Int
     let onOpen: () -> Void
     let onDecide: (PendingApproval, Decision) -> Void
+    let onPoint: () -> Void
     @State private var hover = false
 
     var body: some View {
         HStack(spacing: 10) {
             icon.frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 1) {
-                Text(session.title)
-                    .font(.system(size: 12.5, weight: finished || session.state != .idle ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(session.state == .idle && !finished ? 0.7 : 1))
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(session.title)
+                        .font(.system(size: 12.5, weight: finished || session.state != .idle ? .semibold : .regular))
+                        .foregroundStyle(.white.opacity(session.state == .idle && !finished ? 0.7 : 1))
+                        .lineLimit(1)
+                    if pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(waitAmber)
+                    }
+                    if noteCount > 0 {
+                        Label("\(noteCount)", systemImage: "note.text")
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(waitAmber.opacity(0.9))
+                    }
+                }
                 subtitle
                     .font(.system(size: 10.5))
                     .lineLimit(1)
@@ -268,7 +330,7 @@ private struct SessionRow: View {
                 .stroke(Color.white.opacity(selected ? 0.25 : 0), lineWidth: 1)
         )
         .contentShape(Rectangle())
-        .onHover { hover = $0 }
+        .onHover { hover = $0; if $0 { onPoint() } }
         .onTapGesture(perform: onOpen)
         .help(approval.map { "\($0.tool)\n\n\($0.exact)" } ?? session.preview ?? "")
     }
@@ -553,5 +615,248 @@ struct NotchShape: Shape {
         p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - rad), control: CGPoint(x: r.minX, y: r.maxY))
         p.closeSubpath()
         return p
+    }
+}
+
+// MARK: Parallel view
+
+private struct WidgetCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.black.opacity(0.94)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+}
+
+private func widgetTitle(_ text: String, tint: Color) -> some View {
+    Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+}
+
+private func smallButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Label(title, systemImage: icon)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.white.opacity(0.1)))
+    }
+    .buttonStyle(.plain)
+}
+
+/// Left of the notch: the whole last answer of the session you point at, so you can
+/// read the result without opening the chat.
+private struct AnswerWidget: View {
+    let session: AgentSession?
+    @ObservedObject var ui: NotchUI
+    let onOpen: (AgentSession) -> Void
+    @State private var loaded: (key: String, text: String?)?
+
+    private var key: String { (session?.id ?? "") + "|" + (session?.preview ?? "") }
+    private var text: String? {
+        if let demo = ui.demoAnswer { return demo }
+        return loaded?.key == key ? loaded?.text : nil
+    }
+
+    var body: some View {
+        WidgetCard {
+            widgetTitle("Answer", tint: .white.opacity(0.6))
+            if let s = session {
+                Text(s.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                if let text {
+                    Text(Self.styled(text))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineSpacing(2)
+                        .lineLimit(26)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                } else {
+                    Text(s.state == .working ? "Still working — nothing said yet." : "No answer to show.")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
+                }
+                HStack(spacing: 6) {
+                    smallButton("Open", "arrow.up.forward") { onOpen(s) }
+                    smallButton("Note", "note.text") { ui.compose = Compose(session: s, todo: false) }
+                    if let text {
+                        smallButton("Copy", "doc.on.doc") { NoteMover.toClipboard(text); ui.say("Answer copied") }
+                    }
+                }
+            } else {
+                Text("No sessions running").font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
+            }
+        }
+        .task(id: key) {
+            guard ui.demoAnswer == nil, let s = session, let path = s.transcript else { loaded = (key, nil); return }
+            let k = key
+            let format: PreviewReader.Format = s.provider == .claude ? .claude : .codex
+            let t = await Task.detached(priority: .utility) { PreviewReader.fullAnswer(path: path, format: format) }.value
+            loaded = (k, t)
+        }
+    }
+
+    /// Bold, italics, code and links are drawn; line breaks are kept as written.
+    static func styled(_ s: String) -> AttributedString {
+        let plain = s.replacingOccurrences(of: #"(?m)^#{1,6}\s*"#, with: "", options: .regularExpression)
+        return (try? AttributedString(markdown: plain,
+                                      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(plain)
+    }
+}
+
+/// Right of the notch: your own notes and todos, and where to move them.
+private struct NotesWidget: View {
+    @ObservedObject var notes: NotesStore
+    @ObservedObject var ui: NotchUI
+    @ObservedObject var store: SessionStore
+    @FocusState private var typing: Bool
+    private let cap = 9
+
+    var body: some View {
+        WidgetCard {
+            HStack(spacing: 6) {
+                widgetTitle(notes.open > 0 ? "Notes · \(notes.open)" : "Notes", tint: waitAmber)
+                Spacer()
+                smallButton("Note", "plus") { ui.compose = Compose(session: nil, todo: false) }
+                smallButton("Todo", "plus") { ui.compose = Compose(session: nil, todo: true) }
+            }
+            if let c = ui.compose { composer(c) }
+            let list = notes.ordered
+            if list.isEmpty && ui.compose == nil {
+                Text("Right-click a session to add a note or a todo.")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(list.prefix(cap)) { n in row(n) }
+            if list.count > cap {
+                Text("+ \(list.count - cap) more").font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+            }
+            if !list.isEmpty {
+                Divider().overlay(Color.white.opacity(0.08))
+                HStack(spacing: 6) {
+                    smallButton("All to Notes", "square.and.arrow.up") {
+                        let open = list.filter { !$0.done }
+                        ui.say(NoteMover.toNotes(NoteMover.plain(open)) ? "Sent to Notes" : "Notes did not take it")
+                        if !open.isEmpty { open.forEach { notes.markSent($0.id, to: "Notes") } }
+                    }
+                    smallButton("All to Claude", "bubble.left") {
+                        ui.say(NoteMover.toNewClaudeChat(NoteMover.plain(list.filter { !$0.done }))
+                               ? "Opened a new chat with your notes" : "Could not open Claude")
+                    }
+                    Spacer()
+                }
+            }
+            if let f = ui.flash {
+                Text(f).font(.system(size: 10)).foregroundStyle(doneGreen)
+            }
+        }
+    }
+
+    private func composer(_ c: Compose) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text((c.todo ? "Todo" : "Note") + (c.session.map { " · \($0.title)" } ?? ""))
+                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+            TextField(c.todo ? "What to do" : "What to remember", text: $ui.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(.white)
+                .lineLimit(1...5)
+                .focused($typing)
+                .onSubmit {
+                    notes.add(ui.draft, todo: c.todo, session: c.session)
+                    ui.draft = ""
+                    ui.compose = nil
+                }
+                .padding(7)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
+            Text("↩ save · esc cancel").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.3))
+        }
+        .onAppear { typing = true }
+    }
+
+    private func row(_ n: Note) -> some View {
+        let live = store.sessions.first { $0.id == n.sessionID }
+        return HStack(alignment: .top, spacing: 7) {
+            Button { if n.todo { notes.toggleDone(n.id) } } label: {
+                Image(systemName: n.todo ? (n.done ? "checkmark.square.fill" : "square") : "circle.fill")
+                    .font(.system(size: n.todo ? 12 : 5))
+                    .foregroundStyle(n.done ? doneGreen : waitAmber)
+                    .frame(width: 14, height: 15)
+            }
+            .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(n.text)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(n.done ? 0.35 : 0.92))
+                    .strikethrough(n.done)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if let title = n.sessionTitle {
+                    Button { reopen(n, live) } label: {
+                        Text(title + (n.sentTo.map { " · moved to \($0)" } ?? ""))
+                            .font(.system(size: 10)).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open this session")
+                } else if let sent = n.sentTo {
+                    Text("moved to \(sent)").font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
+                }
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 7) {
+                icon("square.and.arrow.up", "Move to Notes") {
+                    if NoteMover.toNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes"); ui.say("Sent to Notes") }
+                    else { ui.say("Notes did not take it") }
+                }
+                icon("bubble.left", live != nil ? "Copy and open its chat (paste with ⌘V)" : "New Claude chat with this text") {
+                    toClaude(n, live)
+                }
+                icon("trash", "Delete") { notes.remove(n.id) }
+            }
+            .padding(.top, 1)
+        }
+        .contextMenu {
+            Button("Move to Notes") { if NoteMover.toNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes") } }
+            if let live {
+                Button("Copy and open its chat") { toClaude(n, live) }
+            }
+            Button("New Claude chat with this text") { toClaude(n, nil) }
+            Button("Copy") { NoteMover.toClipboard(n.text); ui.say("Copied") }
+            Divider()
+            Button("Delete") { notes.remove(n.id) }
+        }
+    }
+
+    private func icon(_ name: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    /// Into the chat the note belongs to when it is still there (clipboard + open, since a
+    /// running chat cannot be typed into from outside), otherwise into a new chat.
+    private func toClaude(_ n: Note, _ live: AgentSession?) {
+        if let live {
+            NoteMover.toClipboard(n.text)
+            store.open(live)
+            ui.say("Copied — paste into the chat with ⌘V")
+        } else if NoteMover.toNewClaudeChat(n.text) {
+            ui.say("Opened a new chat with the text")
+        } else {
+            ui.say("Could not open Claude")
+        }
+        notes.markSent(n.id, to: "Claude")
+    }
+
+    private func reopen(_ n: Note, _ live: AgentSession?) {
+        if let live { store.open(live) }
+        else if let link = n.link, let url = URL(string: link), let app = n.appBundleID {
+            Opener.open(.url(url, appBundleID: app))
+        }
     }
 }

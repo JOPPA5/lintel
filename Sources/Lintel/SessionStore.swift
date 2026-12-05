@@ -96,12 +96,13 @@ final class SessionStore: ObservableObject {
     }
 
     /// Sessions in the order the panel shows them (for keyboard navigation).
-    func visibleOrder(showIdle: Bool) -> [AgentSession] {
+    func visibleOrder(showIdle: Bool, pinned: Set<String> = []) -> [AgentSession] {
         let needs = sessions.filter { $0.state == .waiting }
         let active = sessions.filter { $0.state == .working }
         let done = sessions.filter { $0.state == .idle && finished.contains($0.id) }
         let idle = sessions.filter { $0.state == .idle && !finished.contains($0.id) }
-        return needs + active + done + (showIdle ? idle : [])
+        let kept = idle.filter { pinned.contains($0.id) }
+        return needs + active + done + kept + (showIdle ? idle.filter { !pinned.contains($0.id) } : [])
     }
 
     private func rebuild() {

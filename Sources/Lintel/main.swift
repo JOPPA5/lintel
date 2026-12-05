@@ -14,11 +14,12 @@ if CommandLine.arguments.contains("--hook") {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = SessionStore()
     private let usage = UsageStore()
+    private let notes = NotesStore()
     private var notch: NotchController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.start()
-        notch = NotchController(store: store, usage: usage)
+        notch = NotchController(store: store, usage: usage, notes: notes)
     }
 }
 
@@ -27,6 +28,10 @@ if CommandLine.arguments.contains("--dump") {
     for s in ClaudeSource().read() + CodexSource().read() {
         print(s.provider.rawValue, s.state, shortAge(s.changedAt), "+\(s.helpers)", s.title, "|", s.project,
               "|", s.preview ?? "-")
+        if CommandLine.arguments.contains("--answers"), let path = s.transcript {
+            let a = PreviewReader.fullAnswer(path: path, format: s.provider == .claude ? .claude : .codex)
+            print("    answer (\(a?.count ?? 0) chars):", a.map { String($0.prefix(160)).replacingOccurrences(of: "\n", with: " ⏎ ") } ?? "-")
+        }
     }
     exit(0)
 }
@@ -44,8 +49,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
         let usage = UsageStore(); usage.refresh(includeClaude: false)   // no keychain prompt from a debug render
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))   // let the Codex meter load
         let ui = NotchUI(); ui.expanded = true; ui.notchSize = CGSize(width: 185, height: 38)
-        let r = ImageRenderer(content: NotchView(store: store, ui: ui, usage: usage)
-            .frame(width: 580, height: 680).background(Color(white: 0.55)))
+        let r = ImageRenderer(content: NotchView(store: store, ui: ui, usage: usage, notes: NotesStore())
+            .frame(width: ui.parallel ? 1120 : 580, height: 680).background(Color(white: 0.55)))
         r.scale = 2
         if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
