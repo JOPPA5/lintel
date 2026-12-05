@@ -17,6 +17,8 @@ final class SessionStore: ObservableObject {
 
     /// Fired on the main queue when a session finishes or starts needing the user.
     var onEvent: ((SessionEvent) -> Void)?
+    /// Fired when the user opens a session from the panel.
+    var onOpen: (() -> Void)?
 
     private let claude = ClaudeSource()
     private let codex = CodexSource()
@@ -75,6 +77,7 @@ final class SessionStore: ObservableObject {
         for p in approvals[s.nativeID] ?? [] { approvalServer.respond(p.id, .ask) }   // review them in Claude
         finished.remove(s.id)
         Opener.open(s.open)
+        onOpen?()
     }
 
     /// Answers the request that was on screen. A request that is gone (answered in

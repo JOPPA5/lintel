@@ -37,6 +37,23 @@ final class NotchUI: ObservableObject {
     @Published var draft = ""
     @Published var flash: String?         // one line of feedback in the notes widget
     var persists = true                   // false in image renders: they must not change settings
+    /// Answers already read, by session and the preview they belong to: pointing back at a
+    /// row shows its answer at once.
+    var answers: [String: String?] = [:]
+    var answerHeight: CGFloat = 60        // last laid-out height, so the widget opens at its size
+    var dismiss: (() -> Void)?            // the user is leaving for another app: close now
+    private var pointToken = 0
+
+    /// Pointing at a row shows its answer only after the pointer rests there a moment, so
+    /// crossing rows on the way to a widget does not flip through their answers.
+    func point(_ id: String?) {
+        pointToken += 1
+        let token = pointToken
+        guard let id, id != focusID else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            if self?.pointToken == token { self?.focusID = id }
+        }
+    }
     var demoAnswer: String?               // fixed text for the README renderer
     var wantsKey: (() -> Void)?           // typing needs the panel to be key
     private var flashToken = 0
@@ -87,6 +104,9 @@ final class NotchController {
     private let usage: UsageStore
     private let notes: NotesStore
     private var leftAt: Date?
+    private var enteredAt: Date?          // pointer came onto the closed notch
+    private var lastDistance: CGFloat = 0
+    private var suppressed = false        // just dismissed: stay closed until the pointer leaves
     private var timers: [Timer] = []
     private var hotKey: HotKey?
     private var peekToken = 0
@@ -137,6 +157,9 @@ final class NotchController {
         }
 
         store.onEvent = { [weak self] e in self?.handle(e) }
+        // Opening a session, Notes or a new chat means the user is going there.
+        store.onOpen = { [weak self] in self?.dismiss() }
+        ui.dismiss = { [weak self] in self?.dismiss() }
 
         // ⌃⌥N opens the list with keyboard control.
         hotKey = HotKey(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(controlKey | optionKey)) { [weak self] in
@@ -197,24 +220,52 @@ final class NotchController {
         if zones.isEmpty {
             zones = [CGRect(x: (fr.width - ui.notchSize.width) / 2, y: 0, width: ui.notchSize.width, height: ui.notchSize.height)]
         }
-        let inside = zones.contains { z in
-            NSRect(x: fr.minX + z.minX, y: fr.maxY - z.maxY, width: z.width, height: z.height + 2)
-                .insetBy(dx: -margin, dy: -margin).contains(m)
-        }
+        // How far the pointer is from the nearest part of the panel (0 = on it).
+        let distance = zones.map { z -> CGFloat in
+            let r = NSRect(x: fr.minX + z.minX, y: fr.maxY - z.maxY, width: z.width, height: z.height + 2)
+            return hypot(max(r.minX - m.x, 0, m.x - r.maxX), max(r.minY - m.y, 0, m.y - r.maxY))
+        }.min() ?? .infinity
+        let inside = distance <= margin
+        let now = Date()
 
         if inside {
             leftAt = nil
-            setExpanded(true)
-        } else if ui.expanded && !ui.keyboardMode && ui.compose == nil {   // never close under a note being typed
-            if leftAt == nil { leftAt = Date() }
-            if Date().timeIntervalSince(leftAt!) > 0.35 {
-                setExpanded(false); leftAt = nil
-                // A click that did need the keyboard (selecting text) must not keep it.
-                if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+            if !ui.expanded && !suppressed {
+                // Open only for a pointer that rests on the notch: one passing through on
+                // its way to the menu bar is not asking for the panel.
+                if enteredAt == nil { enteredAt = now }
+                else if now.timeIntervalSince(enteredAt!) >= 0.15 { enteredAt = nil; setExpanded(true) }
+            }
+        } else {
+            enteredAt = nil
+            suppressed = false
+            if ui.expanded && !ui.keyboardMode && ui.compose == nil {   // never close under a note being typed
+                // Guess where the pointer is going. Still close by, or coming back: wait.
+                // Well away: the user is back at their work, close at once.
+                if leftAt == nil || distance < lastDistance - 0.5 { leftAt = now }
+                let grace: TimeInterval = distance > 140 ? 0 : distance > 40 ? 0.18 : 0.45
+                if now.timeIntervalSince(leftAt!) >= grace {
+                    setExpanded(false); leftAt = nil
+                    // A click that did need the keyboard (selecting text) must not keep it.
+                    if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+                }
             }
         }
+        lastDistance = distance
         let ignore = !inside
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
+    }
+
+    /// The user picked something that takes them to another app: close now, and do not
+    /// reopen just because the pointer is still on the notch.
+    private func dismiss() {
+        ui.compose = nil
+        if ui.keyboardMode { closeKeyboardMode() }
+        setExpanded(false)
+        leftAt = nil
+        enteredAt = nil
+        suppressed = true
+        if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
     }
 
     // MARK: Keyboard mode (⌃⌥N)

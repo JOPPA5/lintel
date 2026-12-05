@@ -45,7 +45,7 @@ struct NotchView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.18), value: showSides)
+        .animation(.easeOut(duration: 0.16).delay(showSides ? 0.12 : 0), value: showSides)
             // The hover zone follows this measured size. (A preference key never fired
             // inside the NSHostingView here, so the size is pushed straight from the reader.)
             .background(GeometryReader { g in
@@ -240,7 +240,8 @@ private struct StateGroup: View {
                                noteCount: notes.count(for: s.id),
                                onOpen: { store.open(s) },
                                onDecide: { p, d in store.decide(p, d) },
-                               onPoint: { ui.focusID = s.id })
+                               shownInAnswer: ui.parallel && ui.focusID == s.id,
+                               onPoint: { ui.point($0 ? s.id : nil) })
                         .id(s.id)
                         .contextMenu {
                             Button(notes.pinned.contains(s.id) ? "Unpin" : "Pin") { notes.togglePin(s.id) }
@@ -265,7 +266,8 @@ private struct SessionRow: View {
     let noteCount: Int
     let onOpen: () -> Void
     let onDecide: (PendingApproval, Decision) -> Void
-    let onPoint: () -> Void
+    let shownInAnswer: Bool                // its answer is the one in the left widget
+    let onPoint: (Bool) -> Void
     @State private var hover = false
 
     var body: some View {
@@ -303,14 +305,14 @@ private struct SessionRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 9)
-                .fill(Color.white.opacity(selected ? 0.14 : hover ? 0.10 : (finished || approval != nil ? 0.045 : 0)))
+                .fill(Color.white.opacity(selected ? 0.14 : hover ? 0.10 : shownInAnswer ? 0.08 : (finished || approval != nil ? 0.045 : 0)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9)
                 .stroke(Color.white.opacity(selected ? 0.25 : 0), lineWidth: 1)
         )
         .contentShape(Rectangle())
-        .onHover { hover = $0; if $0 { onPoint() } }
+        .onHover { hover = $0; onPoint($0) }
         .onTapGesture(perform: onOpen)
         .help(approval.map { "\($0.tool)\n\n\($0.exact)" } ?? session.preview ?? "")
     }
@@ -331,57 +333,51 @@ private struct SessionRow: View {
         }
     }
 
-    /// What it wants to run, whole, and the two answers under it.
+    /// What it wants to run, whole, and the two answers under it — in the panel's own
+    /// language: white for the main action, a quiet capsule for the other, no colour blocks.
     private func request(_ approval: PendingApproval) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(approval.tool.uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(waitAmber)
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(waitAmber.opacity(0.16)))
+                Text(approval.tool)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.4))
                 // The exact input, whole: wrapped, never cut by the row width, so what
                 // you allow is everything you read.
                 Text(approval.shown)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.95))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.92))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
             }
-            .padding(9)
+            .padding(.horizontal, 9).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                Button { onDecide(approval, .deny) } label: { answer("Deny", hint: selected ? "⌘N" : nil) }
+                    .buttonStyle(AnswerStyle(primary: false))
                 if approval.allowable {
-                    Button { onDecide(approval, .allow) } label: {
-                        answer("Allow", "checkmark", hint: selected ? "⌘Y" : nil)
-                    }
-                    .buttonStyle(AnswerStyle(fill: doneGreen, text: .black))
+                    Button { onDecide(approval, .allow) } label: { answer("Allow", hint: selected ? "⌘Y" : nil) }
+                        .buttonStyle(AnswerStyle(primary: true))
                 } else {
                     // Too long to show whole, or has hidden characters: review it in Claude.
-                    Button(action: onOpen) { answer("Review in Claude", "arrow.up.forward", hint: nil) }
-                        .buttonStyle(AnswerStyle(fill: waitAmber, text: .black))
+                    Button(action: onOpen) { answer("Review in Claude", hint: nil) }
+                        .buttonStyle(AnswerStyle(primary: true))
                 }
-                Button { onDecide(approval, .deny) } label: {
-                    answer("Deny", "xmark", hint: selected ? "⌘N" : nil)
-                }
-                .buttonStyle(AnswerStyle(fill: denyRed.opacity(0.16), text: denyRed, stroke: denyRed.opacity(0.35)))
             }
         }
         .padding(.leading, 26)       // under the title, clear of the state icon
     }
 
-    private func answer(_ title: String, _ symbol: String, hint: String?) -> some View {
+    private func answer(_ title: String, hint: String?) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .bold))
-            Text(title).font(.system(size: 11.5, weight: .semibold))
+            Text(title).font(.system(size: 11, weight: .semibold))
             if let hint {
-                Text(hint).font(.system(size: 10, weight: .medium)).opacity(0.55)
+                Text(hint).font(.system(size: 9.5, weight: .medium)).opacity(0.5)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var icon: some View {
@@ -414,32 +410,31 @@ private struct SessionRow: View {
     }
 }
 
-/// Allow / Deny: a full-width button that brightens under the pointer and dips when pressed.
+/// Allow / Deny: the panel's capsule, white when it is the main answer. Brightens under
+/// the pointer and dips when pressed.
 private struct AnswerStyle: ButtonStyle {
-    let fill: Color
-    let text: Color
-    var stroke: Color = .clear
+    let primary: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        AnswerFace(configuration: configuration, style: self)
+        AnswerFace(configuration: configuration, primary: primary)
     }
 
     private struct AnswerFace: View {
         let configuration: Configuration
-        let style: AnswerStyle
+        let primary: Bool
         @State private var hover = false
 
         var body: some View {
             configuration.label
-                .foregroundStyle(style.text)
-                .frame(height: 28)
-                .background(RoundedRectangle(cornerRadius: 8).fill(style.fill))
-                .overlay(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(hover ? 0.12 : 0)))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.stroke, lineWidth: 1))
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .foregroundStyle(primary ? Color.black : Color.white.opacity(hover ? 0.95 : 0.75))
+                .padding(.horizontal, 14)
+                .frame(height: 24)
+                .background(Capsule().fill(primary ? Color.white.opacity(hover ? 1 : 0.9)
+                                                   : Color.white.opacity(hover ? 0.18 : 0.1)))
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
                 .animation(.easeOut(duration: 0.12), value: hover)
                 .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .contentShape(Capsule())
                 .onHover { hover = $0 }
         }
     }
@@ -707,57 +702,86 @@ private struct AnswerWidget: View {
     let session: AgentSession?
     @ObservedObject var ui: NotchUI
     let onOpen: (AgentSession) -> Void
-    @State private var loaded: (key: String, text: String?)?
+
+    /// What is on screen. It changes only when the next answer has been read, so pointing
+    /// at another row never shows an empty widget in between.
+    struct Shown: Equatable {
+        let session: AgentSession
+        let text: String?
+    }
+    @State private var shown: Shown?
     @State private var height: CGFloat = 60      // of the answer as laid out; it scrolls past 430
 
     private var key: String { (session?.id ?? "") + "|" + (session?.preview ?? "") }
-    private var text: String? {
-        if let demo = ui.demoAnswer { return demo }
-        return loaded?.key == key ? loaded?.text : nil
-    }
 
     var body: some View {
         WidgetCard {
             widgetTitle("Answer", tint: .white.opacity(0.6))
-            if let s = session {
-                Text(s.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                if let text {
-                    // Short answers size the widget; long ones scroll inside it.
-                    if ui.demoAnswer != nil {
-                        MarkdownView(text)          // image renders cannot draw a scroll view
-                    } else {
-                        ScrollView(.vertical, showsIndicators: true) {
-                            MarkdownView(text)
-                                .padding(.trailing, 6)
-                                .background(GeometryReader { g in
-                                    Color.clear
-                                        .onAppear { height = g.size.height }
-                                        .onChange(of: g.size.height) { _, h in height = h }
-                                })
-                        }
-                        .frame(height: min(max(height, 20), 430))
-                    }
-                } else {
-                    Text(s.state == .working ? "Still working — nothing said yet." : "No answer to show.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
-                }
-                HStack(spacing: 6) {
-                    smallButton("Open", "arrow.up.forward") { onOpen(s) }
-                    smallButton("Note", "note.text") { ui.compose = Compose(session: s, todo: false) }
-                    if let text {
-                        smallButton("Copy", "doc.on.doc") { NoteMover.toClipboard(text); ui.say("Answer copied") }
-                    }
-                }
+            if let shown {
+                content(shown)
+                    .id(shown.session.id)
+                    .transition(.opacity)
             } else {
                 Text("No sessions running").font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
             }
         }
+        .onAppear {
+            height = ui.answerHeight
+            if let s = session, let cached = ui.answers[key] { shown = Shown(session: s, text: cached) }
+            else if let demo = ui.demoAnswer, let s = session { shown = Shown(session: s, text: demo) }
+        }
         .task(id: key) {
-            guard ui.demoAnswer == nil, let s = session, let path = s.transcript else { loaded = (key, nil); return }
+            guard ui.demoAnswer == nil else { return }
+            guard let s = session else { shown = nil; return }
             let k = key
-            let format: PreviewReader.Format = s.provider == .claude ? .claude : .codex
-            let t = await Task.detached(priority: .utility) { PreviewReader.fullAnswer(path: path, format: format) }.value
-            loaded = (k, t)
+            let text: String?
+            if let cached = ui.answers[k] {
+                text = cached
+            } else if let path = s.transcript {
+                let format: PreviewReader.Format = s.provider == .claude ? .claude : .codex
+                text = await Task.detached(priority: .userInitiated) { PreviewReader.fullAnswer(path: path, format: format) }.value
+                if ui.answers.count > 40 { ui.answers.removeAll() }
+                ui.answers[k] = .some(text)
+            } else {
+                text = nil
+            }
+            guard !Task.isCancelled else { return }
+            let next = Shown(session: s, text: text)
+            if shown == nil { shown = next }                                   // first time: no fade
+            else if shown != next { withAnimation(.easeInOut(duration: 0.16)) { shown = next } }
+        }
+    }
+
+    @ViewBuilder private func content(_ shown: Shown) -> some View {
+        let s = shown.session
+        VStack(alignment: .leading, spacing: 8) {
+            Text(s.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            if let text = shown.text {
+                if ui.demoAnswer != nil {
+                    MarkdownView(text)          // image renders cannot draw a scroll view
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        MarkdownView(text)
+                            .padding(.trailing, 6)
+                            .background(GeometryReader { g in
+                                Color.clear
+                                    .onAppear { height = g.size.height; ui.answerHeight = g.size.height }
+                                    .onChange(of: g.size.height) { _, h in height = h; ui.answerHeight = h }
+                            })
+                    }
+                    .frame(height: min(max(height, 20), 430))
+                }
+            } else {
+                Text(s.state == .working ? "Still working — nothing said yet." : "No answer to show.")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
+            }
+            HStack(spacing: 6) {
+                smallButton("Open", "arrow.up.forward") { onOpen(s) }
+                smallButton("Note", "note.text") { ui.compose = Compose(session: s, todo: false) }
+                if let text = shown.text {
+                    smallButton("Copy", "doc.on.doc") { NoteMover.toClipboard(text); ui.say("Answer copied") }
+                }
+            }
         }
     }
 }
@@ -794,11 +818,11 @@ private struct NotesWidget: View {
                 HStack(spacing: 6) {
                     smallButton("All to Notes", "square.and.arrow.up") {
                         let open = list.filter { !$0.done }
-                        ui.say(NoteMover.toNotes(NoteMover.plain(open)) ? "Sent to Notes" : "Notes did not take it")
+                        ui.say(sendToNotes(NoteMover.plain(open)) ? "Sent to Notes" : "Notes did not take it")
                         if !open.isEmpty { open.forEach { notes.markSent($0.id, to: "Notes") } }
                     }
                     smallButton("All to Claude", "bubble.left") {
-                        ui.say(NoteMover.toNewClaudeChat(NoteMover.plain(list.filter { !$0.done }))
+                        ui.say(newChat(NoteMover.plain(list.filter { !$0.done }))
                                ? "Opened a new chat with your notes" : "Could not open Claude")
                     }
                     Spacer()
@@ -864,7 +888,7 @@ private struct NotesWidget: View {
             Spacer(minLength: 4)
             HStack(spacing: 7) {
                 icon("square.and.arrow.up", "Move to Notes") {
-                    if NoteMover.toNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes"); ui.say("Sent to Notes") }
+                    if sendToNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes"); ui.say("Sent to Notes") }
                     else { ui.say("Notes did not take it") }
                 }
                 icon("bubble.left", live != nil ? "Copy and open its chat (paste with ⌘V)" : "New Claude chat with this text") {
@@ -875,7 +899,7 @@ private struct NotesWidget: View {
             .padding(.top, 1)
         }
         .contextMenu {
-            Button("Move to Notes") { if NoteMover.toNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes") } }
+            Button("Move to Notes") { if sendToNotes(NoteMover.plain(n)) { notes.markSent(n.id, to: "Notes") } }
             if let live {
                 Button("Copy and open its chat") { toClaude(n, live) }
             }
@@ -884,6 +908,19 @@ private struct NotesWidget: View {
             Divider()
             Button("Delete") { notes.remove(n.id) }
         }
+    }
+
+    // Both take the user to another app, so the panel closes behind them.
+    private func sendToNotes(_ text: String) -> Bool {
+        let ok = NoteMover.toNotes(text)
+        if ok { ui.dismiss?() }
+        return ok
+    }
+
+    private func newChat(_ text: String) -> Bool {
+        let ok = NoteMover.toNewClaudeChat(text)
+        if ok { ui.dismiss?() }
+        return ok
     }
 
     private func icon(_ name: String, _ help: String, action: @escaping () -> Void) -> some View {
@@ -901,7 +938,7 @@ private struct NotesWidget: View {
             NoteMover.toClipboard(n.text)
             store.open(live)
             ui.say("Copied — paste into the chat with ⌘V")
-        } else if NoteMover.toNewClaudeChat(n.text) {
+        } else if newChat(n.text) {
             ui.say("Opened a new chat with the text")
         } else {
             ui.say("Could not open Claude")
