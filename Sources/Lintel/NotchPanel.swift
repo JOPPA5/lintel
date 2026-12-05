@@ -9,12 +9,15 @@ struct Peek: Equatable {
 }
 
 final class NotchUI: ObservableObject {
-    @Published var expanded = false
-    @Published var notchSize = CGSize(width: 190, height: 32)
+    // The three the 30 Hz mouse timer reads announce their changes by hand: reading a
+    // @Published property goes through a key path and a dynamic cast (about 10 µs each,
+    // several per tick). For SwiftUI this is the same thing @Published does.
+    var expanded = false { willSet { if newValue != expanded { objectWillChange.send() } } }
+    var notchSize = CGSize(width: 190, height: 32) { willSet { if newValue != notchSize { objectWillChange.send() } } }
+    var keyboardMode = false { willSet { if newValue != keyboardMode { objectWillChange.send() } } }
     @Published var peek: Peek?
     @Published var selectedID: String?
     @Published var showIdle = false
-    @Published var keyboardMode = false
     @Published var soundOn = UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true {
         didSet { UserDefaults.standard.set(soundOn, forKey: "soundOn") }
     }

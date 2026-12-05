@@ -66,28 +66,58 @@ final class CodexSource {
         return String(line.prefix(80))
     }
 
-    private func queryThreads() -> [Row] {
-        let path = home.appendingPathComponent("state_5.sqlite").path
-        var db: OpaquePointer?
-        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [] }
-        defer { sqlite3_close(db) }
-        sqlite3_busy_timeout(db, 250)
+    // The connection and the compiled query are kept between polls: opening the database
+    // and preparing the statement every 2 s cost more than running it. No transaction stays
+    // open between polls (the statement is reset), so Codex's checkpoints are not held up.
+    private var db: OpaquePointer?
+    private var stmt: OpaquePointer?
+    private var dbFile: (dev: dev_t, ino: ino_t)?
 
+    deinit { closeDB() }
+
+    private func closeDB() {
+        sqlite3_finalize(stmt); stmt = nil
+        sqlite3_close(db); db = nil
+        dbFile = nil
+    }
+
+    private func openDB() -> Bool {
+        let path = home.appendingPathComponent("state_5.sqlite").path
+        guard let file = FastFile.identity(path) else { closeDB(); return false }
+        // A replaced file (new install, restored backup) needs a new connection.
+        if let dbFile, dbFile != file { closeDB() }
+        if stmt != nil { return true }
+        closeDB()
+
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { closeDB(); return false }
+        sqlite3_busy_timeout(db, 250)
         let sql = """
         SELECT id, coalesce(name,''), preview, cwd, rollout_path, updated_at, source
         FROM threads
         WHERE archived = 0 AND updated_at > strftime('%s','now') - 86400
         ORDER BY updated_at DESC LIMIT 300
         """
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
-        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { closeDB(); return false }
+        dbFile = file
+        return true
+    }
+
+    private func queryThreads() -> [Row] {
+        guard openDB() else { return [] }
+        let stmt = self.stmt
+        var failed = false
+        defer {
+            // Reset ends the read; after an error start over with a fresh connection.
+            if sqlite3_reset(stmt) != SQLITE_OK || failed { closeDB() }
+        }
 
         func text(_ i: Int32) -> String {
             sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? ""
         }
         var rows: [Row] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc != SQLITE_ROW { failed = rc != SQLITE_DONE; break }
             let source = text(6)
             var parent: String?
             if source.hasPrefix("{"),
@@ -129,11 +159,13 @@ final class RolloutTracker {
 
     func state(of path: String) -> (working: Bool, at: Date?) {
         var e = cache[path] ?? Entry()
-        guard let fh = FileHandle(forReadingAtPath: path) else { return (false, nil) }
-        defer { try? fh.close() }
-        let size = (try? fh.seekToEnd()) ?? 0
+        // One stat per poll; the file is opened only when it has grown.
+        guard let size = FastFile.size(path) else { return (false, nil) }
+        if size == e.offset, cache[path] != nil { return (e.working, e.at) }
         if size < e.offset { e = Entry() }            // file was replaced
         if size > e.offset {
+            guard let fh = FileHandle(forReadingAtPath: path) else { return (false, nil) }
+            defer { try? fh.close() }
             try? fh.seek(toOffset: e.offset)
             while true {
                 guard let chunk = try? fh.read(upToCount: 4 << 20), !chunk.isEmpty else { break }

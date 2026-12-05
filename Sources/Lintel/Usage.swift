@@ -150,6 +150,9 @@ final class UsageStore: ObservableObject {
     private enum TokenResult { case ok(String), expired, missing }
 
     private static func claudeToken() -> TokenResult {
+        // Test builds are signed anew each time, so macOS would ask for the keychain
+        // password on every run: LINTEL_NO_KEYCHAIN=1 makes them skip the read.
+        if ProcessInfo.processInfo.environment["LINTEL_NO_KEYCHAIN"] != nil { return .missing }
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "Claude Code-credentials",
