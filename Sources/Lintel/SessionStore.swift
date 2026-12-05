@@ -46,9 +46,11 @@ final class SessionStore: ObservableObject {
         guard !polling else { return }
         polling = true
         queue.async { [claude, codex] in
+            let readAt = Date()
             let fresh = claude.read() + codex.read()
             DispatchQueue.main.async {
                 self.raw = fresh
+                self.releaseUnshown(readAt: readAt)
                 self.rebuild()
                 self.polling = false
             }
@@ -76,6 +78,17 @@ final class SessionStore: ObservableObject {
     func decide(_ approval: PendingApproval, _ d: Decision) {
         if d == .allow && !approval.allowable { return }
         approvalServer.respond(approval.id, d)
+    }
+
+    /// A request from a session that has no row (a headless run, a status file that cannot
+    /// be read) cannot be answered here, so it goes back to Claude at once instead of
+    /// holding Claude's own prompt until the hook times out. Only requests older than the
+    /// read are judged: that read would have seen their session.
+    private func releaseUnshown(readAt: Date) {
+        let shown = Set(raw.filter { $0.provider == .claude }.map(\.nativeID))
+        for (session, list) in approvals where !shown.contains(session) {
+            for p in list where p.arrived < readAt { approvalServer.respond(p.id, .ask) }
+        }
     }
 
     /// Sessions in the order the panel shows them (for keyboard navigation).
