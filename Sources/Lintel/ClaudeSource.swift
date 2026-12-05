@@ -5,6 +5,7 @@ import Foundation
 final class ClaudeSource {
     let dir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/sessions", isDirectory: true)
+    private lazy var dirPath = dir.path
     private let projects = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/projects", isDirectory: true)
     private let previews = PreviewReader()
@@ -35,10 +36,10 @@ final class ClaudeSource {
     }
 
     func read() -> [AgentSession] {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        guard let names = FastFile.names(in: dirPath) else { return [] }
         var out: [AgentSession] = []
         for name in names where name.hasSuffix(".json") {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
+            guard let data = FastFile.read(dirPath + "/" + name),
                   let f = try? JSONDecoder().decode(File.self, from: data),
                   isAlive(f.pid)
             else { continue }

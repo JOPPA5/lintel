@@ -9,23 +9,35 @@ final class PreviewReader {
     enum Format { case claude, codex }
 
     func preview(path: String, format: Format) -> String? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = (attrs[.size] as? NSNumber)?.uint64Value else { return nil }
+        // One stat when nothing changed (attributesOfItem also read every extended attribute).
+        guard let size = FastFile.size(path) else { return nil }
         if let c = cache[path], c.size == size { return c.text }
 
         var text: String?
-        if let fh = FileHandle(forReadingAtPath: path) {
-            defer { try? fh.close() }
-            try? fh.seek(toOffset: size > tailBytes ? size - tailBytes : 0)
-            if let data = try? fh.readToEnd() {
-                let lines = data.split(separator: 0x0A)
-                for line in lines.reversed() {
-                    if let t = extract(Data(line), format) { text = t; break }
-                }
-            }
+        if let data = FastFile.read(path, from: size > tailBytes ? size - tailBytes : 0) {
+            text = lastMessage(in: data, format)
         }
         cache[path] = (size, text)
         return text
+    }
+
+    /// Walks the lines from the last one back and stops at the first that has a message.
+    /// (Splitting the whole tail into lines first cost more than the parsing.)
+    private func lastMessage(in data: Data, _ format: Format) -> String? {
+        let mark = format == .claude ? Self.claudeMark : Self.codexMark
+        return data.withUnsafeBytes { (buf: UnsafeRawBufferPointer) -> String? in
+            var end = buf.count                       // one past the current line's last byte
+            while end > 0 {
+                var start = end
+                while start > 0 && buf[start - 1] != 0x0A { start -= 1 }
+                // Look for the marker in place; only a candidate line is copied and parsed.
+                if start < end, end - start < 1_500_000,
+                   mark.withUnsafeBytes({ m in memmem(buf.baseAddress! + start, end - start, m.baseAddress!, m.count) }) != nil,
+                   let t = extract(Data(buf[start..<end]), format) { return t }
+                end = start - 1                       // skip the newline before this line
+            }
+            return nil
+        }
     }
 
     private static let claudeMark = Data(#""type":"assistant""#.utf8)
