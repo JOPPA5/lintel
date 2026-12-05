@@ -3,7 +3,7 @@ import Foundation
 /// Last thing the agent said (or the tool it is about to run), read from the tail of
 /// its transcript. Cached by file size, so an unchanged file costs one stat.
 final class PreviewReader {
-    private var cache: [String: (size: UInt64, text: String?)] = [:]
+    private var cache: [String: (size: UInt64, text: String?, loop: LoopInfo?)] = [:]
     private let tailBytes: UInt64 = 256 * 1024
 
     enum Format { case claude, codex }
@@ -14,11 +14,65 @@ final class PreviewReader {
         if let c = cache[path], c.size == size { return c.text }
 
         var text: String?
+        var loop: LoopInfo?
         if let data = FastFile.read(path, from: size > tailBytes ? size - tailBytes : 0) {
             text = lastMessage(in: data, format)
+            if format == .claude {
+                switch Self.loopState(in: data) {
+                case let .looping(info): loop = info
+                case .stopped: loop = nil
+                // Nothing in this tail: a long turn may have pushed the schedule out of it.
+                case .unknown: loop = cache[path]?.loop.flatMap { $0.isLive() ? $0 : nil }
+                }
+            }
         }
-        cache[path] = (size, text)
+        cache[path] = (size, text, loop)
         return text
+    }
+
+    /// The loop state found by the last `preview(path:)` of this file.
+    func loop(path: String) -> LoopInfo? { cache[path]?.loop }
+
+    enum LoopState: Equatable { case looping(LoopInfo), stopped, unknown }
+
+    private static let wakeMark = Data(#""name":"ScheduleWakeup""#.utf8)
+    private static let cronMark = Data(#""name":"Cron"#.utf8)
+
+    /// The newest scheduling call decides: ScheduleWakeup (with a delay) or CronCreate means
+    /// looping; ScheduleWakeup with `stop` or CronDelete means it ended.
+    static func loopState(in data: Data) -> LoopState {
+        guard data.range(of: wakeMark) != nil || data.range(of: cronMark) != nil else { return .unknown }
+        for line in data.split(separator: 0x0A).reversed() {
+            guard line.count < 1_500_000,
+                  line.range(of: wakeMark) != nil || line.range(of: cronMark) != nil,
+                  let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  obj["type"] as? String == "assistant", obj["isSidechain"] as? Bool != true,
+                  let msg = obj["message"] as? [String: Any],
+                  let content = msg["content"] as? [[String: Any]] else { continue }
+            let at = (obj["timestamp"] as? String).flatMap(parseDate) ?? Date()
+            for block in content.reversed() where block["type"] as? String == "tool_use" {
+                let input = block["input"] as? [String: Any] ?? [:]
+                switch block["name"] as? String {
+                case "ScheduleWakeup":
+                    if input["stop"] as? Bool == true { return .stopped }
+                    guard let delay = (input["delaySeconds"] as? NSNumber)?.doubleValue else { continue }
+                    return .looping(LoopInfo(nextAt: at.addingTimeInterval(delay), since: at,
+                                             reason: (input["reason"] as? String).map(clean)))
+                case "CronCreate":
+                    return .looping(LoopInfo(nextAt: nil, since: at, reason: (input["prompt"] as? String).map(clean)))
+                case "CronDelete":
+                    return .stopped
+                default: continue
+                }
+            }
+        }
+        return .unknown
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
     }
 
     /// Walks the lines from the last one back and stops at the first that has a message.

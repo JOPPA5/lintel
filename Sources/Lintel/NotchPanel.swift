@@ -103,6 +103,7 @@ final class NotchController {
     private let store: SessionStore
     private let usage: UsageStore
     private let notes: NotesStore
+    private let prs: PullRequestStore
     private var leftAt: Date?
     private var enteredAt: Date?          // pointer came onto the closed notch
     private var lastDistance: CGFloat = 0
@@ -114,7 +115,8 @@ final class NotchController {
     private var debugForceOpen = false
     private static let canvas = CGSize(width: 1120, height: 680)
 
-    init(store: SessionStore, usage: UsageStore, notes: NotesStore) {
+    init(store: SessionStore, usage: UsageStore, notes: NotesStore, prs: PullRequestStore) {
+        self.prs = prs
         self.store = store
         self.usage = usage
         self.notes = notes
@@ -134,7 +136,7 @@ final class NotchController {
         // front until the user clicked elsewhere.
         panel.becomesKeyOnlyIfNeeded = true
 
-        let root = NotchView(store: store, ui: ui, usage: usage, notes: notes)
+        let root = NotchView(store: store, ui: ui, usage: usage, notes: notes, prs: prs)
         let host = FirstMouseHostingView(rootView: root)
         host.sizingOptions = []
         panel.contentView = host
@@ -207,6 +209,7 @@ final class NotchController {
             ui.peek = nil
             usageArmed = true      // the keychain prompt (if any) comes when you first look
             usage.refresh()
+            if ui.parallel { prs.refresh() }      // only while its widget can be seen
         }
     }
 

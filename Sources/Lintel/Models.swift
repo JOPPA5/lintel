@@ -17,6 +17,20 @@ enum OpenTarget: Hashable {
     case app(bundleID: String)
 }
 
+/// A session that keeps waking itself up (/loop, a scheduled task).
+struct LoopInfo: Hashable {
+    let nextAt: Date?         // when it wakes next, if it said so
+    let since: Date           // when it last scheduled itself
+    let reason: String?
+
+    /// Still looping: the next run is ahead, or was due within the last hour (it may be
+    /// running that turn right now). A schedule with no time counts for a day.
+    func isLive(_ now: Date = Date()) -> Bool {
+        if let nextAt { return nextAt > now.addingTimeInterval(-3600) }
+        return since > now.addingTimeInterval(-86400)
+    }
+}
+
 struct AgentSession: Identifiable, Hashable {
     let id: String            // "<provider>:<native id>", stable across polls
     let provider: Provider
@@ -29,6 +43,10 @@ struct AgentSession: Identifiable, Hashable {
     let open: OpenTarget
     var preview: String? = nil   // last message, or the tool about to run
     var transcript: String? = nil   // file the full last answer can be read from
+    var loop: LoopInfo? = nil       // set while the session is running itself in a loop
+
+    /// Looping and not asking for anything: shown in purple, in its own group.
+    var isLooping: Bool { state != .waiting && loop?.isLive() == true }
 
     /// The id the agent itself uses (Claude session id / Codex thread id).
     var nativeID: String { String(id.drop(while: { $0 != ":" }).dropFirst()) }

@@ -23,11 +23,14 @@ enum Demo {
                                        input: ["command": "npm test -- --coverage", "description": "Run the tests"])
         var needs = s("auth", "Refactor auth module", "api", .waiting, 20, nil)
         needs.detail = "approve"
+        var loop = s("deploy", "Watch the deploy", "ops", .idle, 180, "Build passed, waiting for the CDN")
+        loop.loop = LoopInfo(nextAt: now.addingTimeInterval(12 * 60), since: now.addingTimeInterval(-180), reason: "checking the deploy")
         let sessions = [
             needs,
             s("landing", "Landing page polish", "web", .working, 300, "Tightened the hero spacing on mobile"),
             s("audit", "Audit training pipeline", "ml", .working, 840, "Reading data/loader.py",
               provider: .codex, helpers: 2),
+            loop,
             s("flaky", "Fix flaky checkout test", "shop", .idle, 240, "All 214 tests pass now"),
             s("docs", "Write API docs", "api", .idle, 3600 * 3, "Documented the auth endpoints"),
             s("migr", "Postgres migration", "api", .idle, 3600 * 26, "Migration is ready to run"),
@@ -40,6 +43,15 @@ enum Demo {
             codex: [Meter(label: "week", percent: 22, resetsAt: now.addingTimeInterval(5 * 86400 + 600))])
 
         let notch = CGSize(width: 185, height: 38)
+        let prs = PullRequestStore()
+        prs.setDemo([
+            PullRequest(url: "https://github.com/acme/shop/pull/61", number: 61, title: "Retry failed payments once",
+                        repo: "acme/shop", isDraft: false, checks: "SUCCESS", review: nil, mine: false),
+            PullRequest(url: "https://github.com/acme/shop/pull/57", number: 57, title: "Fix flaky checkout test",
+                        repo: "acme/shop", isDraft: false, checks: "SUCCESS", review: "APPROVED", mine: true),
+            PullRequest(url: "https://github.com/acme/web/pull/42", number: 42, title: "Landing page polish",
+                        repo: "acme/web", isDraft: false, checks: "FAILURE", review: "REVIEW_REQUIRED", mine: true),
+        ])
         let notes = NotesStore(persist: false)
         notes.setDemo(notes: [
             Note(text: "Show variant B to the team before merging", todo: false,
@@ -52,15 +64,15 @@ enum Demo {
         ], pinned: ["claude:migr"])
 
         let collapsed = NotchUI(); collapsed.persists = false; collapsed.parallel = false; collapsed.notchSize = notch
-        write(MacBackdrop(height: 150) { NotchView(store: store, ui: collapsed, usage: usage, notes: notes) }, "\(dir)/collapsed.png")
+        write(MacBackdrop(height: 150) { NotchView(store: store, ui: collapsed, usage: usage, notes: notes, prs: prs) }, "\(dir)/collapsed.png")
 
         let peek = NotchUI(); peek.persists = false; peek.parallel = false; peek.notchSize = notch
-        peek.peek = Peek(session: sessions[3], needsYou: false)
-        write(MacBackdrop(height: 190) { NotchView(store: store, ui: peek, usage: usage, notes: notes) }, "\(dir)/peek.png")
+        peek.peek = Peek(session: sessions.first { $0.id == "claude:flaky" }!, needsYou: false)
+        write(MacBackdrop(height: 190) { NotchView(store: store, ui: peek, usage: usage, notes: notes, prs: prs) }, "\(dir)/peek.png")
 
         let expanded = NotchUI(); expanded.notchSize = notch; expanded.expanded = true
         expanded.persists = false; expanded.parallel = false
-        write(MacBackdrop(height: 500) { NotchView(store: store, ui: expanded, usage: usage, notes: notes) }, "\(dir)/open.png")
+        write(MacBackdrop(height: 560) { NotchView(store: store, ui: expanded, usage: usage, notes: notes, prs: prs) }, "\(dir)/open.png")
 
         let wide = NotchUI(); wide.notchSize = notch; wide.expanded = true
         wide.persists = false; wide.parallel = true
@@ -83,7 +95,7 @@ enum Demo {
         - Changed `tests/checkout/helpers.ts` and 3 test files
         - Not done: the wishlist tests have the same pattern
         """
-        write(MacBackdrop(height: 500) { NotchView(store: store, ui: wide, usage: usage, notes: notes) }, "\(dir)/parallel.png")
+        write(MacBackdrop(height: 560) { NotchView(store: store, ui: wide, usage: usage, notes: notes, prs: prs) }, "\(dir)/parallel.png")
     }
 
     private static func write<V: View>(_ view: V, _ path: String) {

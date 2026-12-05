@@ -101,11 +101,12 @@ final class SessionStore: ObservableObject {
     /// Sessions in the order the panel shows them (for keyboard navigation).
     func visibleOrder(showIdle: Bool, pinned: Set<String> = []) -> [AgentSession] {
         let needs = sessions.filter { $0.state == .waiting }
-        let active = sessions.filter { $0.state == .working }
-        let done = sessions.filter { $0.state == .idle && finished.contains($0.id) }
-        let idle = sessions.filter { $0.state == .idle && !finished.contains($0.id) }
+        let active = sessions.filter { $0.state == .working && !$0.isLooping }
+        let loops = sessions.filter { $0.isLooping }
+        let done = sessions.filter { $0.state == .idle && finished.contains($0.id) && !$0.isLooping }
+        let idle = sessions.filter { $0.state == .idle && !finished.contains($0.id) && !$0.isLooping }
         let kept = idle.filter { pinned.contains($0.id) }
-        return needs + active + done + kept + (showIdle ? idle.filter { !pinned.contains($0.id) } : [])
+        return needs + active + loops + done + kept + (showIdle ? idle.filter { !pinned.contains($0.id) } : [])
     }
 
     private func rebuild() {
@@ -125,7 +126,10 @@ final class SessionStore: ObservableObject {
             let prev = last[s.id]
             switch s.state {
             case .idle:
-                if prev == .working || prev == .waiting {
+                if s.isLooping {
+                    // One turn of a loop ending is not "finished": no mark, no banner, no sound.
+                    done.remove(s.id)
+                } else if prev == .working || prev == .waiting {
                     done.insert(s.id)
                     if prev == .working { events.append(.finished(s)) }
                 } else if firstPoll, let t = s.changedAt, now.timeIntervalSince(t) < 15 * 60 {
@@ -147,8 +151,8 @@ final class SessionStore: ObservableObject {
         func rank(_ s: AgentSession) -> Int {
             switch s.state {
             case .waiting: return 0
-            case .working: return 1
-            case .idle: return done.contains(s.id) ? 2 : 3
+            case .working: return s.isLooping ? 2 : 1
+            case .idle: return s.isLooping ? 2 : done.contains(s.id) ? 3 : 4
             }
         }
         let sorted = merged.sorted {

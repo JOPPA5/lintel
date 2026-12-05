@@ -36,6 +36,10 @@ you point at, and your own notes and todos:
 - **Notes, todos and pins**: right-click a session to pin it or write a note or a todo on it.
   Move a note to Apple Notes, paste it into the chat it belongs to, or start a new Claude chat
   with it. Notes stay in `~/Library/Application Support/Lintel/notes.json` on your Mac.
+- **Loops in purple**: a session that keeps waking itself up (`/loop`, a scheduled task) gets
+  its own group, shows when its next run is due, and does not ring "finished" after every turn.
+- **Pull requests** (optional): your open pull requests and the ones waiting for your review,
+  with checks and review state. Needs the [GitHub CLI](https://cli.github.com) (`gh`), signed in.
 - **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,
@@ -107,7 +111,8 @@ Lintel runs entirely on your Mac and only **reads** files that Claude Code and C
 keep in your home folder (`~/.claude` and `~/.codex`). It never changes them, collects no
 analytics and sends nothing anywhere — with one exception: to show the Claude usage meter it
 asks Anthropic's API for your plan usage, using the sign-in Claude Code already has.
-Codex usage is read from local files.
+Codex usage is read from local files. The pull request list, if you turn it on, asks GitHub
+through your own `gh` command line tool. Both are off until you click them in the panel.
 
 ## Troubleshooting
 

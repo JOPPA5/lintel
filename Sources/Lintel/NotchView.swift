@@ -3,12 +3,14 @@ import SwiftUI
 private let doneGreen = Color(red: 0.36, green: 0.84, blue: 0.52)
 private let waitAmber = Color(red: 1.0, green: 0.74, blue: 0.3)
 private let denyRed = Color(red: 1.0, green: 0.42, blue: 0.4)
+private let loopPurple = Color(red: 0.71, green: 0.62, blue: 1.0)
 
 struct NotchView: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var ui: NotchUI
     @ObservedObject var usage: UsageStore
     @ObservedObject var notes: NotesStore
+    @ObservedObject var prs: PullRequestStore
 
     private let wing: CGFloat = 62
     private let expandedWidth: CGFloat = 460
@@ -38,7 +40,10 @@ struct NotchView: View {
             }
             notch.zone("notch", ui)
             if showSides {
-                NotesWidget(notes: notes, ui: ui, store: store)
+                VStack(spacing: 10) {
+                    NotesWidget(notes: notes, ui: ui, store: store)
+                    PullRequestWidget(prs: prs, ui: ui)
+                }
                     .frame(width: sideWidth)
                     .zone("notes", ui)
                     .padding(.top, ui.notchSize.height + 6)
@@ -120,12 +125,13 @@ struct NotchView: View {
 
     private var panel: some View {
         let needs = store.sessions.filter { $0.state == .waiting }
-        let active = store.sessions.filter { $0.state == .working }
-        let done = store.sessions.filter { $0.state == .idle && store.finished.contains($0.id) }
-        let quiet = store.sessions.filter { $0.state == .idle && !store.finished.contains($0.id) }
+        let active = store.sessions.filter { $0.state == .working && !$0.isLooping }
+        let loops = store.sessions.filter { $0.isLooping }
+        let done = store.sessions.filter { $0.state == .idle && store.finished.contains($0.id) && !$0.isLooping }
+        let quiet = store.sessions.filter { $0.state == .idle && !store.finished.contains($0.id) && !$0.isLooping }
         let kept = quiet.filter { notes.pinned.contains($0.id) }      // pinned: never folded away
         let idle = quiet.filter { !notes.pinned.contains($0.id) }
-        let shown = needs.count + active.count + done.count + kept.count + (ui.showIdle ? idle.count : 0)
+        let shown = needs.count + active.count + loops.count + done.count + kept.count + (ui.showIdle ? idle.count : 0)
 
         return VStack(alignment: .leading, spacing: 10) {
             let list = VStack(alignment: .leading, spacing: 12) {
@@ -137,6 +143,7 @@ struct NotchView: View {
                 }
                 StateGroup(title: "Needs you", tint: waitAmber, items: needs, store: store, ui: ui, notes: notes)
                 StateGroup(title: "Active", tint: .white.opacity(0.6), items: active, store: store, ui: ui, notes: notes)
+                StateGroup(title: "Loops", tint: loopPurple, items: loops, store: store, ui: ui, notes: notes)
                 StateGroup(title: "Finished", tint: doneGreen, items: done, store: store, ui: ui, notes: notes)
                 StateGroup(title: "Pinned", tint: .white.opacity(0.6), items: kept, store: store, ui: ui, notes: notes)
                 if !idle.isEmpty {
@@ -382,10 +389,14 @@ private struct SessionRow: View {
 
     @ViewBuilder private var icon: some View {
         switch session.state {
-        case .working: WorkingIndicator(color: .white.opacity(0.9), size: 14)
+        case .working: WorkingIndicator(color: session.isLooping ? loopPurple : .white.opacity(0.9), size: 14)
         case .waiting: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(waitAmber)
         case .idle:
-            if finished {
+            if session.isLooping {
+                // Between two turns of its loop: the same grid, still, in the loop colour.
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(loopPurple)
+            } else if finished {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(doneGreen)
             } else {
                 Circle().stroke(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 9, height: 9)
@@ -394,6 +405,12 @@ private struct SessionRow: View {
     }
 
     private var label: String {
+        if session.isLooping, let loop = session.loop {
+            if session.state == .working { return "loop · running" }
+            guard let next = loop.nextAt else { return "loop · scheduled" }
+            let s = Int(next.timeIntervalSinceNow)
+            return s <= 0 ? "loop · due" : "loop · next in \(s >= 3600 ? "\(s / 3600)h" : "\(max(1, s / 60))m")"
+        }
         switch session.state {
         case .working: return "working"
         case .waiting: return session.detail ?? "needs you"
@@ -402,6 +419,7 @@ private struct SessionRow: View {
     }
 
     private var labelColor: Color {
+        if session.isLooping { return loopPurple }
         switch session.state {
         case .working: return .white.opacity(0.55)
         case .waiting: return waitAmber
@@ -950,6 +968,84 @@ private struct NotesWidget: View {
         if let live { store.open(live) }
         else if let link = n.link, let url = URL(string: link), let app = n.appBundleID {
             Opener.open(.url(url, appBundleID: app))
+        }
+    }
+}
+
+/// Under the notes: your open pull requests and the ones waiting for your review.
+private struct PullRequestWidget: View {
+    @ObservedObject var prs: PullRequestStore
+    @ObservedObject var ui: NotchUI
+    private let cap = 6
+
+    var body: some View {
+        WidgetCard {
+            if !prs.isOn {
+                Button { prs.enabled = true } label: {
+                    HStack(spacing: 6) {
+                        widgetTitle("Pull requests", tint: .white.opacity(0.6))
+                        Text("off · click to turn on").font(.system(size: 10)).foregroundStyle(.white.opacity(0.3))
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Asks GitHub for your open pull requests through the gh command line tool")
+            } else {
+                HStack {
+                    widgetTitle(prs.items.isEmpty ? "Pull requests" : "Pull requests · \(prs.items.count)", tint: .white.opacity(0.6))
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+                .contextMenu { Button("Turn off pull requests") { prs.enabled = false } }
+                if let note = prs.note {
+                    Text(note).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.35))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(prs.items.prefix(cap)) { pr in row(pr) }
+                if prs.items.count > cap {
+                    Text("+ \(prs.items.count - cap) more").font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+                }
+            }
+        }
+    }
+
+    private func row(_ pr: PullRequest) -> some View {
+        Button { PullRequestStore.open(pr); ui.dismiss?() } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Circle().fill(color(pr)).frame(width: 6, height: 6).padding(.top, 5)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(pr.title)
+                        .font(.system(size: 11.5, weight: pr.mine ? .regular : .semibold))
+                        .foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text("\(pr.repo.split(separator: "/").last.map(String.init) ?? pr.repo) #\(pr.number)")
+                            .foregroundStyle(.white.opacity(0.38))
+                        Text("·").foregroundStyle(.white.opacity(0.25))
+                        Text(pr.status).foregroundStyle(color(pr).opacity(0.95))
+                    }
+                    .font(.system(size: 10)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(pr.repo) #\(pr.number) — open on GitHub")
+    }
+
+    private func color(_ pr: PullRequest) -> Color {
+        if !pr.mine { return waitAmber }
+        if pr.isDraft { return .white.opacity(0.4) }
+        switch pr.checks {
+        case "FAILURE", "ERROR": return denyRed
+        case "PENDING", "EXPECTED": return .white.opacity(0.6)
+        default: break
+        }
+        switch pr.review {
+        case "CHANGES_REQUESTED": return denyRed
+        case "APPROVED": return doneGreen
+        default: return pr.checks == "SUCCESS" ? doneGreen : .white.opacity(0.6)
         }
     }
 }

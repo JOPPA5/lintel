@@ -15,11 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = SessionStore()
     private let usage = UsageStore()
     private let notes = NotesStore()
+    private let prs = PullRequestStore()
     private var notch: NotchController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.start()
-        notch = NotchController(store: store, usage: usage, notes: notes)
+        notch = NotchController(store: store, usage: usage, notes: notes, prs: prs)
     }
 }
 
@@ -36,6 +37,18 @@ if CommandLine.arguments.contains("--dump") {
     exit(0)
 }
 
+// `Lintel --check-loop <transcript>` / `--check-prs <json>`: what the parsers make of a file.
+if let i = CommandLine.arguments.firstIndex(of: "--check-loop"), i + 1 < CommandLine.arguments.count {
+    let data = FileManager.default.contents(atPath: CommandLine.arguments[i + 1]) ?? Data()
+    print(PreviewReader.loopState(in: data))
+    exit(0)
+}
+if let i = CommandLine.arguments.firstIndex(of: "--check-prs"), i + 1 < CommandLine.arguments.count {
+    let data = FileManager.default.contents(atPath: CommandLine.arguments[i + 1]) ?? Data()
+    for pr in PullRequestStore.parse(data) ?? [] { print(pr.mine ? "mine " : "asked", pr.repo, pr.number, "|", pr.status, "|", pr.title) }
+    exit(0)
+}
+
 // `Lintel --demo <dir>` renders the README images from made-up sessions.
 if let i = CommandLine.arguments.firstIndex(of: "--demo"), i + 1 < CommandLine.arguments.count {
     MainActor.assumeIsolated { Demo.render(to: CommandLine.arguments[i + 1]) }
@@ -49,7 +62,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLi
         let usage = UsageStore(); usage.refresh(includeClaude: false)   // no keychain prompt from a debug render
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))   // let the Codex meter load
         let ui = NotchUI(); ui.expanded = true; ui.notchSize = CGSize(width: 185, height: 38)
-        let r = ImageRenderer(content: NotchView(store: store, ui: ui, usage: usage, notes: NotesStore())
+        let r = ImageRenderer(content: NotchView(store: store, ui: ui, usage: usage, notes: NotesStore(), prs: PullRequestStore())
             .frame(width: ui.parallel ? 1120 : 580, height: 680).background(Color(white: 0.55)))
         r.scale = 2
         if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
