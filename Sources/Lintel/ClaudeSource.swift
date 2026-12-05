@@ -37,6 +37,7 @@ final class ClaudeSource {
     func read() -> [AgentSession] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
         var out: [AgentSession] = []
+        var index: [String: Int] = [:]   // session id -> place in `out`
         for name in names where name.hasSuffix(".json") {
             guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)),
                   let f = try? JSONDecoder().decode(File.self, from: data),
@@ -67,7 +68,7 @@ final class ClaudeSource {
                 detail = w.contains("permission") ? "approve" : w.contains("input") ? "question" : w.isEmpty ? nil : w
             }
 
-            out.append(AgentSession(
+            let session = AgentSession(
                 id: "claude:\(f.sessionId)",
                 provider: .claude,
                 title: title,
@@ -78,7 +79,15 @@ final class ClaudeSource {
                 detail: detail,
                 open: target,
                 preview: transcript(for: f.sessionId).flatMap { previews.preview(path: $0, format: .claude) }
-            ))
+            )
+            // Two status files can name one session (resumed in a second process, or a
+            // stale file whose pid was reused). One row per session: the newer status.
+            if let i = index[session.id] {
+                if (session.changedAt ?? .distantPast) > (out[i].changedAt ?? .distantPast) { out[i] = session }
+            } else {
+                index[session.id] = out.count
+                out.append(session)
+            }
         }
         return out
     }
