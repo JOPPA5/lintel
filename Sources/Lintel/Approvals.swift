@@ -167,16 +167,23 @@ final class ApprovalServer {
             var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             if poll(&pfd, 1, 200) > 0 { break }   // EOF: hook timed out or Claude moved on
         }
+        // Under one lock: the request stops being answerable, and a decision that came in
+        // during the last wait is picked up, so none is left behind in `decisions`.
+        update {
+            $0[p.id] = nil
+            if let late = self.decisions.removeValue(forKey: p.id), answer == nil { answer = late }
+        }
         if let answer { HookSocket.writeLine(fd, ["decision": answer.rawValue]) }
-        update { $0[p.id] = nil }
     }
 
     private func update(_ change: (inout [UUID: PendingApproval]) -> Void) {
         lock.lock()
         change(&pending)
         let snapshot = Array(pending.values)
-        lock.unlock()
+        // Queued while the lock is held, so snapshots reach the main queue in the order
+        // they were taken and the last one delivered is the current state.
         DispatchQueue.main.async { self.onChange?(snapshot) }
+        lock.unlock()
     }
 }
 
