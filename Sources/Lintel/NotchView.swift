@@ -91,7 +91,23 @@ struct NotchView: View {
             }
         }
         .frame(width: width)
-        .background(NotchShape(radius: radius).fill(Color.black))
+        .background {
+            if isStill || !ui.expanded {
+                NotchShape(radius: radius).fill(Color.black)
+            } else {
+                // Open, the panel is the same black glass as the widgets. The strip beside
+                // the camera stays pure black and fades into the glass just under it, so no
+                // edge shows where the screen's own notch ends.
+                ZStack(alignment: .top) {
+                    Glass().overlay(Color.black.opacity(0.86))
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 0.55),
+                                           .init(color: .clear, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: ui.notchSize.height + 30)
+                }
+            }
+        }
         .clipShape(NotchShape(radius: radius))
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.peek)
