@@ -357,20 +357,38 @@ struct PowerTrace: View {
     }
 }
 
-/// A soft halo with a fine bright line in it, both exactly on the notch's edge.
+/// A soft halo with a fine bright line at its root. Everything inside the notch's own
+/// outline is masked away: the light only ever falls outward, onto the screen, and the
+/// notch stays pure black.
 private struct EdgeLight: View {
     let radius: CGFloat
     let frame: PowerTrace.Frame
+    private let reach: CGFloat = 24     // how far outside the notch the halo may be drawn
 
     var body: some View {
         let line = NotchEdge(radius: radius).trim(from: 0, to: frame.drawn)
         ZStack {
-            line.stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+            line.stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 .blur(radius: 5)
-            line.stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
-                .blur(radius: 0.4)
+            // Centred on the edge, so half of its width is what shows outside.
+            line.stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .blur(radius: 0.3)
         }
+        .padding(reach)
+        .mask(OutsideNotch(radius: radius, reach: reach).fill(style: FillStyle(eoFill: true)))
+        .padding(-reach)
         .opacity(frame.light)
         .allowsHitTesting(false)
+    }
+}
+
+/// Everything within `reach` of the notch except the notch itself (even-odd filled).
+private struct OutsideNotch: Shape {
+    var radius: CGFloat
+    var reach: CGFloat
+    func path(in r: CGRect) -> Path {
+        var p = Path(r)
+        p.addPath(NotchShape(radius: radius).path(in: r.insetBy(dx: reach, dy: reach)))
+        return p
     }
 }
