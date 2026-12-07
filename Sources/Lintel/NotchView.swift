@@ -128,6 +128,7 @@ struct NotchView: View {
         .opacity(ui.on ? 1 : 0)
         .animation(ui.on ? .easeOut(duration: 0.18) : .easeIn(duration: 0.16).delay(PowerTrace.run - 0.06), value: ui.on)
         .overlay { PowerTrace(on: ui.on, radius: radius) }
+        .overlay { FinishSweep(pulse: ui.finishedPulse, radius: radius) }
         .overlay { EdgeGlow(radius: radius, lit: ui.near && ui.on && !ui.expanded) }
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.peek)

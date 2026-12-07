@@ -405,3 +405,41 @@ struct EdgeGlow: View {
             .animation(.easeOut(duration: lit ? 0.16 : 0.3), value: lit)
     }
 }
+
+/// When a session finishes, a short stretch of light runs once around the edge and off
+/// it. It waits for the banner to drop first, so it runs along a shape that has settled.
+struct FinishSweep: View {
+    let pulse: Int
+    let radius: CGFloat
+    static var still: CGFloat?      // image renders: where the head of the light is
+
+    private static let wait = 0.5, run = 0.55, length = 0.3
+
+    var body: some View {
+        if let head = Self.still {
+            EdgeLight(radius: radius, frame: .init(from: max(0, head - Self.length), drawn: head, light: 1))
+        } else {
+            let radius = radius
+            Color.clear.keyframeAnimator(initialValue: PowerTrace.Frame(), trigger: pulse) { _, frame in
+                EdgeLight(radius: radius, frame: frame)
+            } keyframes: { _ in
+                KeyframeTrack(\.drawn) {
+                    MoveKeyframe(0)
+                    LinearKeyframe(0, duration: Self.wait)
+                    CubicKeyframe(1, duration: Self.run)
+                }
+                // The tail sets off a little after the head and arrives a little after it.
+                KeyframeTrack(\.from) {
+                    MoveKeyframe(0)
+                    LinearKeyframe(0, duration: Self.wait + Self.run * Self.length)
+                    CubicKeyframe(1, duration: Self.run)
+                }
+                KeyframeTrack(\.light) {
+                    MoveKeyframe(1)
+                    LinearKeyframe(1, duration: Self.wait + Self.run * (1 + Self.length))
+                    MoveKeyframe(0)
+                }
+            }
+        }
+    }
+}

@@ -27,6 +27,7 @@ final class NotchUI: ObservableObject {
     /// Off (⌃⌥L): only the screen's own notch is left; nothing opens, drops down or sounds.
     /// Not kept across launches: an app that starts invisible looks like one that did not start.
     @Published var on = true
+    @Published var finishedPulse = 0     // goes up by one when a session finishes: one run of light
     @Published var near = false          // the pointer is close to the closed notch
     @Published var selectedID: String?
     @Published var showIdle = false
@@ -428,6 +429,7 @@ final class NotchController {
             NSSound(named: needs ? "Ping" : "Glass")?.play()
         }
         guard !ui.expanded else { return }
+        if !needs { ui.finishedPulse += 1 }
         peekToken += 1
         let token = peekToken
         ui.peek = Peek(session: s, needsYou: needs)
