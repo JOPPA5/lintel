@@ -121,7 +121,7 @@ struct NotchView: View {
         // Turning on or off (⌃⌥L): a line of light runs along the notch's edge.
         .overlay { PowerTrace(on: ui.on, radius: radius) }
         .animation(.easeInOut(duration: 0.7), value: store.working > 0 && ui.on)
-        .animation(.spring(response: 0.6, dampingFraction: 0.86), value: ui.on)
+        .animation(.spring(response: 0.3, dampingFraction: 0.88), value: ui.on)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.peek)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.toast)

@@ -345,8 +345,8 @@ struct PowerTrace: View {
             var now = Transaction(); now.disablesAnimations = true
             withTransaction(now) { drawn = on ? 0 : 1; light = 1 }
             DispatchQueue.main.async {
-                withAnimation(.easeInOut(duration: 0.7)) { drawn = on ? 1 : 0 }
-                withAnimation(.easeOut(duration: on ? 0.6 : 0.2).delay(on ? 0.8 : 0.6)) { light = 0 }
+                withAnimation(.easeOut(duration: 0.3)) { drawn = on ? 1 : 0 }
+                withAnimation(.easeOut(duration: on ? 0.3 : 0.1).delay(on ? 0.32 : 0.26)) { light = 0 }
             }
         }
     }
