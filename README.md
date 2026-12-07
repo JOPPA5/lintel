@@ -8,7 +8,7 @@ and one click takes you straight to it.
 
 ![Lintel open: sessions that need you, active and finished, with usage meters](docs/open.png)
 
-Collapsed, it is just the notch. Left of the camera: a grid that moves while anything works, or at rest a ring for the plan limit closest to running out (grey with plenty left, amber and a number from 80 %, red from 95 %). Right of it: one bar per state — working, needs you, finished, loops — taller with more sessions. While something works a faint glow sits under the notch in the limit's colour.
+Collapsed, it is just the notch. Left of the camera: a grid that moves while anything works, with how many do, or at rest a ring for the plan limit closest to running out (grey with plenty left, amber and a number from 80 %, red from 95 %). Right of it: how many need you and how many have finished. While something works a faint glow sits under the notch in the limit's colour.
 
 ![Lintel collapsed in the notch](docs/collapsed.png)
 

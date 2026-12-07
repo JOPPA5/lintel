@@ -3,7 +3,7 @@ import SwiftUI
 
 // The closed notch. The camera sits in the middle, so everything lives in the two narrow
 // wings beside it: on the left what is happening (the working grid, or at rest the limit
-// closest to running out), on the right how many sessions are in each state, as bars.
+// closest to running out), on the right how many sessions need you and have finished.
 // Anything with words or buttons goes in the banner that drops below the notch.
 
 /// How close the tightest plan limit is; it colours the ring and the glow under the notch.
@@ -41,7 +41,7 @@ func untilReset(_ d: Date) -> String {
     return "\(max(1, s / 60))m"
 }
 
-/// Left of the camera: the grid while anything works, else the tightest limit as a ring.
+/// Left of the camera: the grid and how many sessions work, else the tightest limit as a ring.
 /// The ring is grey and silent while there is plenty left; from 80 % it takes a colour
 /// and a number, and a limit that ran out shows the time until it resets instead.
 struct LeftWing: View {
@@ -59,7 +59,13 @@ struct LeftWing: View {
 
     @ViewBuilder private func content(_ level: LimitLevel) -> some View {
         if working > 0 && level != .out {
-            WorkingIndicator(color: allLoops ? loopPurple : .white, size: 13).transition(Self.swap)
+            HStack(spacing: 5) {
+                WorkingIndicator(color: allLoops ? loopPurple : .white, size: 13)
+                Text("\(working)").foregroundStyle(allLoops ? loopPurple : .white)
+                    .contentTransition(.numericText())
+            }
+            .fixedSize()
+            .transition(Self.swap)
         } else if let limit {
             HStack(spacing: 4) {
                 LimitRing(percent: limit.percent, color: level == .fine ? .white.opacity(0.5) : level.color)
@@ -94,38 +100,44 @@ private struct LimitRing: View {
     }
 }
 
-/// Right of the camera: one bar per state, always in the same place (working, needs you,
-/// finished, loops), taller with more sessions. An empty state is a dim stub, so the wing
-/// is never blank and a bar that grows is noticed where it stands.
-struct StateBars: View {
-    let working: Int
+/// Right of the camera: how many sessions need you (amber, pulsing), run in a loop
+/// (purple) and have finished (green). With none of them, a dim zero: the wing is never blank.
+struct StateCounts: View {
     let waiting: Int
     let done: Int
     let loops: Int
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2.5) {
-            bar(working, .white)
-            bar(waiting, waitAmber, pulses: true)
-            bar(done, doneGreen)
-            bar(loops, loopPurple)
-        }
-        .frame(height: 14, alignment: .bottom)
-        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: [working, waiting, done, loops])
-    }
-
-    @ViewBuilder private func bar(_ n: Int, _ color: Color, pulses: Bool = false) -> some View {
-        let height: CGFloat = n == 0 ? 3 : CGFloat(5 + 3 * min(n, 3))
-        Group {
-            if n == 0 {
-                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.18))
-            } else if pulses && !isStill {
-                Breathing(low: 0.35, period: 1.2) { RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 3.5, height: 14) }
-            } else {
-                RoundedRectangle(cornerRadius: 1).fill(color)
+        HStack(spacing: 5) {
+            if waiting > 0 {
+                count(waiting, waitAmber) {
+                    let mark = Image(systemName: "exclamationmark.circle.fill").foregroundStyle(waitAmber)
+                    if isStill { mark } else { Breathing(low: 0.35, period: 1.2) { mark.font(.system(size: 10.5, weight: .semibold)) }.fixedSize() }
+                }
+            }
+            // The wing holds two counts: loops give way while something needs you.
+            if loops > 0 && waiting == 0 {
+                count(loops, loopPurple) { Image(systemName: "arrow.triangle.2.circlepath") }
+            }
+            // The dim zero only fills an otherwise empty wing.
+            if done > 0 || (waiting == 0 && loops == 0) {
+                count(done, done > 0 ? doneGreen : .white.opacity(0.35)) {
+                    Image(systemName: done > 0 ? "checkmark.circle.fill" : "checkmark")
+                }
             }
         }
-        .frame(width: 3.5, height: height)
+        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+        .fixedSize()
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: [waiting, done, loops])
+    }
+
+    private func count<Mark: View>(_ n: Int, _ color: Color, @ViewBuilder mark: () -> Mark) -> some View {
+        HStack(spacing: 2) {
+            mark()
+            Text("\(n)").contentTransition(.numericText())
+        }
+        .foregroundStyle(color)
+        .transition(LeftWing.swap)
     }
 }
 

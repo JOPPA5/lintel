@@ -139,8 +139,8 @@ struct NotchView: View {
                 if finished {
                     DrawnCheck().id(ui.peek?.session.id).transition(LeftWing.swap)
                 } else {
-                    StateBars(working: busy.count - looping, waiting: store.waiting, done: store.finished.count,
-                              loops: store.sessions.filter(\.isLooping).count)
+                    StateCounts(waiting: store.waiting, done: store.finished.count,
+                                loops: store.sessions.filter(\.isLooping).count)
                         .transition(LeftWing.swap)
                 }
             }
