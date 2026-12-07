@@ -27,6 +27,7 @@ final class NotchUI: ObservableObject {
     /// Off (⌃⌥L): only the screen's own notch is left; nothing opens, drops down or sounds.
     /// Not kept across launches: an app that starts invisible looks like one that did not start.
     @Published var on = true
+    @Published var near = false          // the pointer is close to the closed notch
     @Published var selectedID: String?
     @Published var showIdle = false
     @Published var soundOn = UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true {
@@ -262,6 +263,7 @@ final class NotchController {
         setExpanded(false)
         ui.peek = nil
         ui.toast = nil
+        ui.near = false
         panel.ignoresMouseEvents = true
     }
 
@@ -281,6 +283,9 @@ final class NotchController {
             return hypot(max(r.minX - m.x, 0, m.x - r.maxX), max(r.minY - m.y, 0, m.y - r.maxY))
         }.min() ?? .infinity
         let inside = distance <= margin
+        // The edge lights up as the pointer comes close, before the panel opens.
+        let near = !ui.expanded && distance <= 20
+        if ui.near != near { ui.near = near }
         let now = Date()
 
         if inside {

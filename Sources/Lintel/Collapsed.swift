@@ -329,6 +329,7 @@ struct PowerTrace: View {
     static let run = 0.34           // seconds the light takes around the edge
 
     fileprivate struct Frame {
+        var from: CGFloat = 0
         var drawn: CGFloat = 0
         var light: Double = 0
     }
@@ -366,7 +367,7 @@ private struct EdgeLight: View {
     private let reach: CGFloat = 24     // how far outside the notch the halo may be drawn
 
     var body: some View {
-        let line = NotchEdge(radius: radius).trim(from: 0, to: frame.drawn)
+        let line = NotchEdge(radius: radius).trim(from: frame.from, to: frame.drawn)
         ZStack {
             line.stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 .blur(radius: 5)
@@ -390,5 +391,17 @@ private struct OutsideNotch: Shape {
         var p = Path(r)
         p.addPath(NotchShape(radius: radius).path(in: r.insetBy(dx: reach, dy: reach)))
         return p
+    }
+}
+
+/// The whole edge lit softly while the pointer is close to the closed notch: an answer in
+/// the moment before the panel opens, where otherwise nothing would happen.
+struct EdgeGlow: View {
+    let radius: CGFloat
+    let lit: Bool
+
+    var body: some View {
+        EdgeLight(radius: radius, frame: .init(drawn: 1, light: lit ? 0.6 : 0))
+            .animation(.easeOut(duration: lit ? 0.16 : 0.3), value: lit)
     }
 }
