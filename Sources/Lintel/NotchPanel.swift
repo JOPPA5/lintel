@@ -37,6 +37,9 @@ final class NotchUI: ObservableObject {
     @Published var focusID: String?       // the row last pointed at: its answer is shown
     @Published var compose: Compose? { didSet { if compose != nil { wantsKey?() } } }
     @Published var draft = ""
+    /// Find a session: ⌘F (or ⌃F) while the panel is open, or a click on the field.
+    @Published var searching = false { didSet { if searching && !oldValue { wantsKey?() } } }
+    @Published var query = ""
     @Published var flash: String?         // one line of feedback in the notes widget
     @Published var toast: String?         // one line under the closed notch, after an action that closed it
     private var toastToken = 0
@@ -125,6 +128,7 @@ final class NotchController {
     private var suppressed = false        // just dismissed: stay closed until the pointer leaves
     private var timers: [Timer] = []
     private var hotKey: HotKey?
+    private var findKeys: [HotKey] = []   // ⌘F / ⌃F, held only while the panel is open
     private var peekToken = 0
     private var usageArmed = false
     private var debugForceOpen = false
@@ -165,6 +169,7 @@ final class NotchController {
         }
         nc.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             self?.ui.compose = nil            // the draft text stays for next time
+            self?.ui.searching = false
             self?.closeKeyboardMode()
         }
         ui.wantsKey = { [weak self] in self?.panel.makeKeyAndOrderFront(nil) }
@@ -221,6 +226,17 @@ final class NotchController {
         guard ui.expanded != open else { return }
         ui.expanded = open
         if open {
+            // While the panel is open ⌘F is its search, as in any window you are looking at;
+            // the app in front gets the shortcut back the moment the panel closes.
+            let find: () -> Void = { [weak self] in self?.ui.searching = true }
+            findKeys = [HotKey(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey), action: find),
+                        HotKey(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(controlKey), action: find)]
+        } else {
+            findKeys = []
+            ui.searching = false
+            ui.query = ""
+        }
+        if open {
             ui.peek = nil
             ui.toast = nil
             usageArmed = true      // the keychain prompt (if any) comes when you first look
@@ -258,7 +274,8 @@ final class NotchController {
         } else {
             enteredAt = nil
             suppressed = false
-            if ui.expanded && !ui.keyboardMode && ui.compose == nil {   // never close under a note being typed
+            // Never close under a note or a search being typed.
+            if ui.expanded && !ui.keyboardMode && ui.compose == nil && !ui.searching {
                 // Guess where the pointer is going. Still close by, or coming back: wait.
                 // Well away: the user is back at their work, close at once.
                 if leftAt == nil || distance < lastDistance - 0.5 { leftAt = now }
@@ -279,6 +296,8 @@ final class NotchController {
     /// reopen just because the pointer is still on the notch.
     private func dismiss() {
         ui.compose = nil
+        ui.searching = false
+        ui.query = ""
         if ui.keyboardMode { closeKeyboardMode() }
         setExpanded(false)
         leftAt = nil
@@ -311,10 +330,26 @@ final class NotchController {
             if e.keyCode == 53 { ui.compose = nil; return true }
             return false
         }
-        let order = store.visibleOrder(showIdle: ui.showIdle, pinned: notes.pinned)
+        let found = !ui.query.trimmingCharacters(in: .whitespaces).isEmpty
+        let order = found ? store.matching(ui.query) : store.visibleOrder(showIdle: ui.showIdle, pinned: notes.pinned)
         let idx = order.firstIndex { $0.id == ui.selectedID }
-        let selected = idx.map { order[$0] }
+        // Return on a search opens the first match when none was picked with the arrows.
+        let selected = idx.map { order[$0] } ?? (found ? order.first : nil)
         let cmd = e.modifierFlags.contains(.command)
+        if ui.searching {
+            // Typing a search: letters belong to the field; Esc, the arrows and Return act.
+            guard [53, 125, 126, 36, 76].contains(Int(e.keyCode)) else { return false }
+            if e.keyCode == 53 {
+                // Esc clears the search first, then leaves it.
+                if !ui.query.isEmpty { ui.query = ""; ui.selectedID = nil; return true }
+                ui.searching = false
+                if !ui.keyboardMode {
+                    ui.selectedID = nil
+                    if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+                    return true
+                }
+            }
+        }
         switch (e.keyCode, e.charactersIgnoringModifiers?.lowercased()) {
         case (53, _):                                   // Esc
             closeKeyboardMode()
@@ -323,7 +358,7 @@ final class NotchController {
         case (126, _):                                  // ↑
             if !order.isEmpty { ui.selectedID = order[max((idx ?? order.count) - 1, 0)].id }
         case (36, _), (76, _):                          // Return
-            if let s = selected { closeKeyboardMode(); store.open(s) }
+            if let s = selected { closeKeyboardMode(); store.open(s) }       // opening closes the panel
         case (_, "y") where cmd, (_, "n") where cmd:
             // The request shown on the selected row (or the first row that has one).
             let s = selected.flatMap { store.approvals[$0.nativeID] != nil ? $0 : nil }

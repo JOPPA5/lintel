@@ -99,6 +99,18 @@ final class SessionStore: ObservableObject {
     }
 
     /// Sessions in the order the panel shows them (for keyboard navigation).
+    /// Sessions whose title, project, folder or last message has every word of `query`,
+    /// ignoring case and accents. Idle ones too: search is how you get to them.
+    func matching(_ query: String) -> [AgentSession] {
+        let words = query.split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        return sessions.filter { s in
+            let hay = [s.title, s.project, s.preview ?? "", s.cwd ?? "", s.provider == .claude ? "claude" : "codex"]
+                .joined(separator: " ")
+            return words.allSatisfy { hay.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
     func visibleOrder(showIdle: Bool, pinned: Set<String> = []) -> [AgentSession] {
         let needs = sessions.filter { $0.state == .waiting }
         let active = sessions.filter { $0.state == .working && !$0.isLooping }

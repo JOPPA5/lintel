@@ -143,8 +143,21 @@ struct NotchView: View {
         let idle = quiet.filter { !notes.pinned.contains($0.id) }
         let shown = needs.count + active.count + loops.count + done.count + kept.count + (ui.showIdle ? idle.count : 0)
 
+        let asked = !ui.query.trimmingCharacters(in: .whitespaces).isEmpty
+        let found = asked ? store.matching(ui.query) : []
         return VStack(alignment: .leading, spacing: 10) {
+            SearchField(ui: ui)
             let list = VStack(alignment: .leading, spacing: 12) {
+                if asked {
+                    // A search shows its matches and nothing else, idle sessions included.
+                    if found.isEmpty {
+                        Text("No session matches “\(ui.query)”")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.35))
+                            .padding(.horizontal, 8)
+                    }
+                    StateGroup(title: "Found", tint: .white.opacity(0.6), items: found, store: store, ui: ui, notes: notes)
+                } else {
                 if shown == 0 && idle.isEmpty {
                     Text("No sessions running")
                         .font(.system(size: 12))
@@ -177,9 +190,10 @@ struct NotchView: View {
                             .padding(.top, -8)
                     }
                 }
+                }
             }
             // A plain stack sizes the notch to its rows; scroll only when it would get too tall.
-            if shown <= 8 {
+            if (asked ? found.count : shown) <= 8 {
                 list
             } else {
                 ScrollViewReader { proxy in
@@ -224,6 +238,37 @@ struct NotchView: View {
         .font(.system(size: 10.5))
         .foregroundStyle(.white.opacity(0.45))
         .padding(.horizontal, 4)
+    }
+}
+
+/// Find a session by its title, project or last message. ⌘F (or ⌃F) while the panel is
+/// open, or a click, starts it; Esc clears it, ↑↓ pick a match, Return opens it.
+private struct SearchField: View {
+    @ObservedObject var ui: NotchUI
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+            if ui.searching && ui.persists {
+                TextField("Search sessions", text: $ui.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white)
+                    .focused($typing)
+                    .onAppear { typing = true }
+            } else {
+                Text(ui.query.isEmpty ? "Search" : ui.query)
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(ui.query.isEmpty ? 0.35 : 0.9))
+                Spacer(minLength: 0)
+                Text("⌘F").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.3))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(ui.searching ? 0.12 : 0.07)))
+        .contentShape(Rectangle())
+        .onTapGesture { ui.searching = true }
     }
 }
 

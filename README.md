@@ -33,6 +33,9 @@ you point at, and your own notes and todos:
   and a sound plays (skipped when that app is already in front; the bell turns it off).
 - **Read the answer without opening the chat**: in parallel view the left widget shows the
   whole last message of the session under your pointer (tool calls left out).
+- **Find a session**: press `⌘F` (or `⌃F`) while the panel is open, or click the search
+  field, and type a few letters of its title, project or last message. Idle sessions are
+  found too.
 - **Notes, todos and pins**: right-click a session to pin it or write a note or a todo on it.
   Move a note to Apple Notes, paste it into the chat it belongs to, or start a new Claude chat
   with it. Notes stay in `~/Library/Application Support/Lintel/notes.json` on your Mac.
@@ -48,7 +51,7 @@ you point at, and your own notes and todos:
 - **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,
-  `⌘N` deny, `esc` close.
+  `⌘N` deny, `⌘F` search, `esc` close.
 - Tiny footprint: no Dock icon, under 1% CPU. Works on Macs without a notch too
   (it shows a small pill at the top of the screen).
 
