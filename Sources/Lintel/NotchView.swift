@@ -60,6 +60,8 @@ struct NotchView: View {
             })
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
+            // The panel is rarely the key window; without this the system greys its controls.
+            .environment(\.controlActiveState, .key)
     }
 
     private var width: CGFloat {
@@ -220,21 +222,25 @@ struct NotchView: View {
                 Image(systemName: ui.soundOn ? "bell.fill" : "bell.slash")
             }
             .help(ui.soundOn ? "Sound on finish: on" : "Sound on finish: off")
-            Button { ui.toggleLogin() } label: {
+            let parallelTitle = notes.open > 0 && !ui.parallel ? "Parallel · \(notes.open)" : "Parallel"
+            if isStill {
                 Label("Login", systemImage: ui.openAtLogin ? "checkmark.square.fill" : "square")
+                Label(parallelTitle, systemImage: ui.parallel ? "checkmark.square.fill" : "square")
+            } else {
+                // The system's checkboxes.
+                Toggle("Login", isOn: Binding(get: { ui.openAtLogin }, set: { _ in ui.toggleLogin() }))
+                    .help("Open Lintel at login")
+                Toggle(parallelTitle, isOn: $ui.parallel)
+                    .help("Parallel view: the full answer on the left, your notes on the right")
             }
-            .help("Open Lintel at login")
-            Button { ui.parallel.toggle() } label: {
-                Label(notes.open > 0 && !ui.parallel ? "Parallel · \(notes.open)" : "Parallel",
-                      systemImage: ui.parallel ? "checkmark.square.fill" : "square")
-            }
-            .help("Parallel view: the full answer on the left, your notes on the right")
             Spacer()
             Text(ui.keyboardMode ? "↑↓ select · ↩ open · ⌘Y allow · ⌘N deny · esc" : "⌃⌥N")
                 .foregroundStyle(.white.opacity(0.3))
             Button("Quit") { NSApp.terminate(nil) }
         }
         .buttonStyle(.plain)
+        .toggleStyle(.checkbox)
+        .controlSize(.mini)
         .font(.system(size: 10.5))
         .foregroundStyle(.white.opacity(0.45))
         .padding(.horizontal, 4)
@@ -266,7 +272,7 @@ private struct SearchField: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(ui.searching ? 0.12 : 0.07)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(ui.searching ? 0.12 : 0.07)))
         .contentShape(Rectangle())
         .onTapGesture { ui.searching = true }
     }
@@ -388,12 +394,13 @@ private struct SessionRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 9)
-                .fill(Color.white.opacity(selected ? 0.14 : hover ? 0.10 : shownInAnswer ? 0.08 : (finished || approval != nil ? 0.045 : 0)))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(selected ? Color.accentColor.opacity(0.55)
+                      : Color.white.opacity(hover ? 0.10 : shownInAnswer ? 0.08 : (finished || approval != nil ? 0.045 : 0)))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9)
-                .stroke(Color.white.opacity(selected ? 0.25 : 0), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(Color.white.opacity(0), lineWidth: 1)
         )
         .contentShape(Rectangle())
         .onHover { hover = $0; onPoint($0) }
@@ -436,7 +443,7 @@ private struct SessionRow: View {
             }
             .padding(.horizontal, 9).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
 
             HStack(spacing: 6) {
                 Spacer(minLength: 0)
@@ -765,14 +772,40 @@ struct NotchShape: Shape {
 
 // MARK: Parallel view
 
+/// True in image and film renders, which cannot draw AppKit views or system controls.
+private var isStill: Bool { WorkingIndicator.staticFrame != nil }
+
+/// The system's HUD material, always dark, blurring what is behind the panel.
+private struct Glass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .vibrantDark)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
 private struct WidgetCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8, content: content)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color.black.opacity(0.94)))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .background {
+                if isStill {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.94))
+                } else {
+                    // The material of macOS's own floating panels: what is behind shows
+                    // through, blurred, under a dark tint that keeps the text readable.
+                    Glass().overlay(Color.black.opacity(0.45))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(isStill ? 0 : 0.28), radius: 14, y: 6)
     }
 }
 
@@ -780,15 +813,20 @@ private func widgetTitle(_ text: String, tint: Color) -> some View {
     Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
 }
 
-private func smallButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
+@ViewBuilder private func smallButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+    if isStill {
         Label(title, systemImage: icon)
             .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(.white.opacity(0.75))
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(Color.white.opacity(0.1)))
+    } else {
+        // The system's own small bordered button: its shape, its hover and its press.
+        Button(action: action) { Label(title, systemImage: icon) }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
     }
-    .buttonStyle(.plain)
 }
 
 /// Left of the notch: the whole last answer of the session you point at, so you can
@@ -957,7 +995,7 @@ private struct NotesWidget: View {
                     }
                 }
                 .padding(7)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.1)))
             Text(c.goal ? "↩ copy and open the chat · esc cancel" : "↩ save · esc cancel").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.3))
         }
         .onAppear { typing = true }

@@ -57,12 +57,12 @@ struct MarkdownView: View {
                 .textSelection(.enabled)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.07)))
         case let .table(rows):
             table(rows)
         case let .quote(t):
             HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.25)).frame(width: 2)
+                RoundedRectangle(cornerRadius: 1, style: .continuous).fill(Color.white.opacity(0.25)).frame(width: 2)
                 prose(t).opacity(0.8)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -100,8 +100,8 @@ struct MarkdownView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.09), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.09), lineWidth: 1))
     }
 
     /// Bold, italics, strikethrough and code; links lose their target and stay as words.
