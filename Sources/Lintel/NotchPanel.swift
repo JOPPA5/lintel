@@ -268,7 +268,11 @@ final class NotchController {
             if !ui.expanded && !suppressed {
                 // Open only for a pointer that rests on the notch: one passing through on
                 // its way to the menu bar is not asking for the panel.
-                if enteredAt == nil { enteredAt = now }
+                // An approval banner has buttons: resting on it must not open the panel over them.
+                let onButtons = ui.peek.map { $0.needsYou && store.approvals[$0.session.nativeID] != nil } == true
+                    && m.y < fr.maxY - ui.notchSize.height - 2
+                if onButtons { enteredAt = nil }
+                else if enteredAt == nil { enteredAt = now }
                 else if now.timeIntervalSince(enteredAt!) >= 0.15 { enteredAt = nil; setExpanded(true) }
             }
         } else {
@@ -400,7 +404,9 @@ final class NotchController {
         peekToken += 1
         let token = peekToken
         ui.peek = Peek(session: s, needsYou: needs)
-        DispatchQueue.main.asyncAfter(deadline: .now() + (needs ? 8 : 5)) { [weak self] in
+        // A command waiting for Allow stays long enough to be read and answered.
+        let stays: TimeInterval = store.approvals[s.nativeID] != nil ? 30 : needs ? 8 : 5
+        DispatchQueue.main.asyncAfter(deadline: .now() + stays) { [weak self] in
             guard let self, self.peekToken == token else { return }
             self.ui.peek = nil
         }

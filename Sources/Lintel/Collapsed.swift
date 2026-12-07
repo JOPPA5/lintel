@@ -1,0 +1,262 @@
+import AppKit
+import SwiftUI
+
+// The closed notch. The camera sits in the middle, so everything lives in the two narrow
+// wings beside it: on the left what is happening (the working grid, or at rest the limit
+// closest to running out), on the right how many sessions are in each state, as bars.
+// Anything with words or buttons goes in the banner that drops below the notch.
+
+/// How close the tightest plan limit is; it colours the ring and the glow under the notch.
+enum LimitLevel {
+    case fine, near, critical, out
+
+    init(_ percent: Double?) {
+        switch percent ?? 0 {
+        case 100...: self = .out
+        case 95...: self = .critical
+        case 80...: self = .near
+        default: self = .fine
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .fine: return .white
+        case .near: return waitAmber
+        case .critical, .out: return denyRed
+        }
+    }
+}
+
+extension UsageStore {
+    /// Of all the limits (Claude 5 h and week, Codex), the one closest to running out:
+    /// the only one worth the wing's few points.
+    var tightest: Meter? { (claude + codex).max { $0.percent < $1.percent } }
+}
+
+func untilReset(_ d: Date) -> String {
+    let s = max(0, Int(d.timeIntervalSinceNow))
+    if s >= 86400 { return "\(s / 86400)d" }
+    if s >= 3600 { return "\(s / 3600)h" }
+    return "\(max(1, s / 60))m"
+}
+
+/// Left of the camera: the grid while anything works, else the tightest limit as a ring.
+/// The ring is grey and silent while there is plenty left; from 80 % it takes a colour
+/// and a number, and a limit that ran out shows the time until it resets instead.
+struct LeftWing: View {
+    let working: Int
+    let allLoops: Bool
+    let limit: Meter?
+
+    var body: some View {
+        let level = LimitLevel(limit?.percent)
+        if working > 0 && level != .out {
+            WorkingIndicator(color: allLoops ? loopPurple : .white, size: 13)
+        } else if let limit {
+            HStack(spacing: 4) {
+                LimitRing(percent: limit.percent, color: level == .fine ? .white.opacity(0.5) : level.color)
+                if level == .out, let reset = limit.resetsAt {
+                    Text(untilReset(reset)).foregroundStyle(level.color)
+                } else if level != .fine {
+                    Text("\(Int(limit.percent.rounded()))%").foregroundStyle(level.color)
+                }
+            }
+        } else {
+            Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
+        }
+    }
+}
+
+private struct LimitRing: View {
+    let percent: Double
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.16), lineWidth: 2.5)
+            Circle().trim(from: 0, to: min(max(percent, 0), 100) / 100)
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 11, height: 11)
+    }
+}
+
+/// Right of the camera: one bar per state, always in the same place (working, needs you,
+/// finished, loops), taller with more sessions. An empty state is a dim stub, so the wing
+/// is never blank and a bar that grows is noticed where it stands.
+struct StateBars: View {
+    let working: Int
+    let waiting: Int
+    let done: Int
+    let loops: Int
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2.5) {
+            bar(working, .white)
+            bar(waiting, waitAmber, pulses: true)
+            bar(done, doneGreen)
+            bar(loops, loopPurple)
+        }
+        .frame(height: 14, alignment: .bottom)
+        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: [working, waiting, done, loops])
+    }
+
+    @ViewBuilder private func bar(_ n: Int, _ color: Color, pulses: Bool = false) -> some View {
+        let height: CGFloat = n == 0 ? 3 : CGFloat(5 + 3 * min(n, 3))
+        Group {
+            if n == 0 {
+                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.18))
+            } else if pulses && !isStill {
+                Breathing(low: 0.35, period: 1.2) { RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 3.5, height: 14) }
+            } else {
+                RoundedRectangle(cornerRadius: 1).fill(color)
+            }
+        }
+        .frame(width: 3.5, height: height)
+    }
+}
+
+/// The check that draws itself in the right wing when a session finishes.
+struct DrawnCheck: View {
+    @State private var drawn: CGFloat = isStill ? 1 : 0
+
+    var body: some View {
+        Path { p in
+            p.move(to: CGPoint(x: 3, y: 8.5))
+            p.addLine(to: CGPoint(x: 6.5, y: 12))
+            p.addLine(to: CGPoint(x: 13, y: 4.5))
+        }
+        .trim(from: 0, to: drawn)
+        .stroke(doneGreen, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        .frame(width: 16, height: 16)
+        .onAppear { withAnimation(.easeOut(duration: 0.45).delay(0.2)) { drawn = 1 } }
+    }
+}
+
+/// A soft glow under the notch's bottom edge while something works. Its colour is the
+/// limit's: silver with plenty left, amber from 80 %, red from 95 %.
+struct Aura: View {
+    let level: LimitLevel
+    let width: CGFloat
+
+    static let height: CGFloat = 26
+
+    var body: some View {
+        Group {
+            if isStill { glow.opacity(0.8) } else { Breathing(low: 0.45, period: 3.2) { glow }.id(level) }
+        }
+        .frame(width: width, height: Self.height)
+        .allowsHitTesting(false)
+    }
+
+    /// Its upper half hides behind the notch; only the lower half shows.
+    private var glow: some View {
+        Ellipse()
+            .fill(level.color.opacity(level == .fine ? 0.34 : 0.5))
+            .frame(width: width - 34, height: 7)
+            .blur(radius: 6)
+            .frame(width: width, height: Self.height)
+    }
+}
+
+/// Fades its content between full and `low` opacity for ever. The content is drawn once
+/// into a layer and the animation belongs to the layer, so the window server plays it and
+/// the app does no work per frame (a repeating SwiftUI animation would redraw at 60 Hz).
+struct Breathing<Content: View>: NSViewRepresentable {
+    var low: Float
+    var period: CFTimeInterval
+    @ViewBuilder var content: () -> Content
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        let l = CALayer()
+        l.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        l.contentsGravity = .resize
+        let r = ImageRenderer(content: content())
+        r.scale = NSScreen.main?.backingScaleFactor ?? 2
+        l.contents = r.cgImage
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = 1
+        a.toValue = low
+        a.duration = period / 2
+        a.autoreverses = true
+        a.repeatCount = .infinity
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        a.isRemovedOnCompletion = false
+        l.add(a, forKey: "breath")
+        v.layer?.addSublayer(l)
+        l.frame = v.bounds
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {}
+}
+
+/// The banner under the closed notch when something finishes or needs you. A command
+/// that waits for approval is shown whole here with its answer buttons: never in the
+/// bar, where the camera would cut it in two.
+struct PeekBanner: View {
+    let peek: Peek
+    let approval: PendingApproval?
+    let onOpen: () -> Void
+    let onDecide: (PendingApproval, Decision) -> Void
+
+    var body: some View {
+        let tint = peek.needsYou ? waitAmber : doneGreen
+        HStack(spacing: 9) {
+            Circle().fill(tint).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(peek.session.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let approval {
+                    Text(approval.shown)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(approval.allowable ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let p = peek.session.preview {
+                    Text(p)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if let approval {
+                Button("Deny") { onDecide(approval, .deny) }.buttonStyle(Pill(primary: false))
+                if approval.allowable {
+                    Button("Allow") { onDecide(approval, .allow) }.buttonStyle(Pill(primary: true))
+                } else {
+                    // Too long to show whole, or has hidden characters: review it in Claude.
+                    Text("review").font(.system(size: 10.5, weight: .medium)).foregroundStyle(tint)
+                }
+            } else {
+                Text(peek.needsYou ? (peek.session.detail ?? "needs you") : "done")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(tint)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onOpen)
+    }
+
+    private struct Pill: ButtonStyle {
+        let primary: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(primary ? Color.black : .white)
+                .padding(.horizontal, 10).padding(.vertical, 3)
+                .background(Capsule().fill(primary ? Color.white : Color.white.opacity(0.16)))
+                .opacity(configuration.isPressed ? 0.6 : 1)
+        }
+    }
+}

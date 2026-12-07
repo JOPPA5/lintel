@@ -1,9 +1,9 @@
 import SwiftUI
 
-private let doneGreen = Color(red: 0.36, green: 0.84, blue: 0.52)
-private let waitAmber = Color(red: 1.0, green: 0.74, blue: 0.3)
-private let denyRed = Color(red: 1.0, green: 0.42, blue: 0.4)
-private let loopPurple = Color(red: 0.71, green: 0.62, blue: 1.0)
+let doneGreen = Color(red: 0.36, green: 0.84, blue: 0.52)
+let waitAmber = Color(red: 1.0, green: 0.74, blue: 0.3)
+let denyRed = Color(red: 1.0, green: 0.42, blue: 0.4)
+let loopPurple = Color(red: 0.71, green: 0.62, blue: 1.0)
 
 struct NotchView: View {
     @ObservedObject var store: SessionStore
@@ -77,7 +77,7 @@ struct NotchView: View {
             if ui.expanded {
                 panel.transition(.opacity.combined(with: .move(edge: .top)))
             } else if let peek = ui.peek {
-                PeekView(peek: peek) { store.open(peek.session); ui.peek = nil }
+                banner(peek)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             } else if let toast = ui.toast {
                 HStack(spacing: 8) {
@@ -109,46 +109,46 @@ struct NotchView: View {
             }
         }
         .clipShape(NotchShape(radius: radius))
+        // Behind the notch, so only the half below its edge shows.
+        .background(alignment: .bottom) {
+            if !ui.expanded && store.working > 0 {
+                Aura(level: LimitLevel(usage.tightest?.percent), width: ui.notchSize.width + wing * 2 - 16)
+                    .offset(y: Aura.height / 2)
+                    .transition(.opacity)
+            }
+        }
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.peek)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.toast)
     }
 
-    // Beside the camera: working on the left; needs-you (amber) and finished (green) on the right.
+    /// Beside the camera: what is happening on the left, the sessions by state on the right.
     private var bar: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 5) {
-                if store.working > 0 {
-                    WorkingIndicator(color: .white, size: 13)
+        let busy = store.sessions.filter { $0.state == .working }
+        let looping = busy.filter(\.isLooping).count
+        return HStack(spacing: 0) {
+            LeftWing(working: busy.count, allLoops: !busy.isEmpty && looping == busy.count, limit: usage.tightest)
+                .frame(width: wing)
+            // Fixed, not a spacer: when the notch widens for a banner the wings stay by the camera.
+            Color.clear.frame(width: ui.notchSize.width)
+            Group {
+                if let peek = ui.peek, !peek.needsYou {
+                    DrawnCheck().id(peek.session.id)
                 } else {
-                    Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
+                    StateBars(working: busy.count - looping, waiting: store.waiting, done: store.finished.count,
+                              loops: store.sessions.filter(\.isLooping).count)
                 }
-                Text("\(store.working)")
-                    .foregroundStyle(store.working > 0 ? .white : .white.opacity(0.35))
             }
-            .frame(minWidth: wing, alignment: .center)
-
-            Spacer(minLength: ui.notchSize.width)
-
-            HStack(spacing: 8) {
-                if store.waiting > 0 {
-                    HStack(spacing: 3) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                        Text("\(store.waiting)")
-                    }
-                    .foregroundStyle(waitAmber)
-                }
-                HStack(spacing: 3) {
-                    Image(systemName: store.finished.isEmpty ? "checkmark" : "checkmark.circle.fill")
-                    Text("\(store.finished.count)")
-                }
-                .foregroundStyle(store.finished.isEmpty ? .white.opacity(0.35) : doneGreen)
-            }
-            .frame(minWidth: wing, alignment: .center)
+            .frame(width: wing)
         }
-        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-        .padding(.horizontal, store.waiting > 0 ? 6 : 0)
+        .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
+    }
+
+    private func banner(_ peek: Peek) -> some View {
+        PeekBanner(peek: peek, approval: peek.needsYou ? store.approvals[peek.session.nativeID]?.first : nil,
+                   onOpen: { store.open(peek.session); ui.peek = nil },
+                   onDecide: { store.decide($0, $1); ui.peek = nil })
     }
 
     private var panel: some View {
@@ -555,40 +555,6 @@ private struct AnswerStyle: ButtonStyle {
     }
 }
 
-/// A short banner under the collapsed notch when something finishes or needs you.
-private struct PeekView: View {
-    let peek: Peek
-    let onOpen: () -> Void
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: peek.needsYou ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(peek.needsYou ? waitAmber : doneGreen)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(peek.session.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if let p = peek.session.preview {
-                    Text(p)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            Text(peek.needsYou ? (peek.session.detail ?? "needs you") : "done")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(peek.needsYou ? waitAmber : doneGreen)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 2)
-        .padding(.bottom, 10)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)
-    }
-}
-
 private struct UsageFooter: View {
     @ObservedObject var usage: UsageStore
 
@@ -647,13 +613,6 @@ private struct MeterView: View {
         }
         .font(.system(size: 10).monospacedDigit())
         .help(meter.resetsAt.map { "Resets \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
-    }
-
-    private func untilReset(_ d: Date) -> String {
-        let s = max(0, Int(d.timeIntervalSinceNow))
-        if s >= 86400 { return "\(s / 86400)d" }
-        if s >= 3600 { return "\(s / 3600)h" }
-        return "\(max(1, s / 60))m"
     }
 }
 
@@ -786,7 +745,7 @@ struct NotchShape: Shape {
 // MARK: Parallel view
 
 /// True in image and film renders, which cannot draw AppKit views or system controls.
-private var isStill: Bool { WorkingIndicator.staticFrame != nil }
+var isStill: Bool { WorkingIndicator.staticFrame != nil }
 
 /// The system's HUD material, always dark, blurring what is behind the panel.
 private struct Glass: NSViewRepresentable {
