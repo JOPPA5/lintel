@@ -223,25 +223,21 @@ struct NotchView: View {
                 Image(systemName: ui.soundOn ? "bell.fill" : "bell.slash")
             }
             .help(ui.soundOn ? "Sound on finish: on" : "Sound on finish: off")
-            let parallelTitle = notes.open > 0 && !ui.parallel ? "Parallel · \(notes.open)" : "Parallel"
-            if isStill {
+            Button { ui.toggleLogin() } label: {
                 Label("Login", systemImage: ui.openAtLogin ? "checkmark.square.fill" : "square")
-                Label(parallelTitle, systemImage: ui.parallel ? "checkmark.square.fill" : "square")
-            } else {
-                // The system's checkboxes.
-                Toggle("Login", isOn: Binding(get: { ui.openAtLogin }, set: { _ in ui.toggleLogin() }))
-                    .help("Open Lintel at login")
-                Toggle(parallelTitle, isOn: $ui.parallel)
-                    .help("Parallel view: the full answer on the left, your notes on the right")
             }
+            .help("Open Lintel at login")
+            Button { ui.parallel.toggle() } label: {
+                Label(notes.open > 0 && !ui.parallel ? "Parallel · \(notes.open)" : "Parallel",
+                      systemImage: ui.parallel ? "checkmark.square.fill" : "square")
+            }
+            .help("Parallel view: the full answer on the left, your notes on the right")
             Spacer()
             Text(ui.keyboardMode ? "↑↓ select · ↩ open · ⌘Y allow · ⌘N deny · esc" : "⌃⌥N")
                 .foregroundStyle(.white.opacity(0.3))
             Button("Quit") { NSApp.terminate(nil) }
         }
         .buttonStyle(.plain)
-        .toggleStyle(.checkbox)
-        .controlSize(.mini)
         .font(.system(size: 10.5))
         .foregroundStyle(.white.opacity(0.45))
         .padding(.horizontal, 4)
@@ -799,13 +795,14 @@ private struct WidgetCard<Content: View>: View {
                 if isStill {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.94))
                 } else {
-                    // The material of macOS's own floating panels: what is behind shows
-                    // through, blurred, under a dark tint that keeps the text readable.
-                    Glass().overlay(Color.black.opacity(0.45))
+                    // Black glass: the notch's own black, with just a hint of what is
+                    // behind showing through, blurred. A lighter tint turned the widgets
+                    // grey over a bright window, next to a notch that is pure black.
+                    Glass().overlay(Color.black.opacity(0.86))
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
             .shadow(color: .black.opacity(isStill ? 0 : 0.28), radius: 14, y: 6)
     }
 }
@@ -814,20 +811,15 @@ private func widgetTitle(_ text: String, tint: Color) -> some View {
     Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
 }
 
-@ViewBuilder private func smallButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-    if isStill {
+private func smallButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
         Label(title, systemImage: icon)
             .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(.white.opacity(0.75))
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(Color.white.opacity(0.1)))
-    } else {
-        // The system's own small bordered button: its shape, its hover and its press.
-        Button(action: action) { Label(title, systemImage: icon) }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
     }
+    .buttonStyle(.plain)
 }
 
 /// Left of the notch: the whole last answer of the session you point at, so you can
