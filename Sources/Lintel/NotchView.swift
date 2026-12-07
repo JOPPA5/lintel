@@ -305,6 +305,11 @@ private struct SearchField: View {
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(ui.searching ? 0.12 : 0.07)))
+        // While typing, the same silver light as the notch's edge: a fine line and a soft halo.
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(Color.white.opacity(ui.searching ? 0.7 : 0), lineWidth: 1)
+            .shadow(color: .white.opacity(ui.searching ? 0.5 : 0), radius: 4))
+        .animation(.easeOut(duration: 0.18), value: ui.searching)
         .contentShape(Rectangle())
         .onTapGesture { ui.searching = true }
     }
