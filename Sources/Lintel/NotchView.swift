@@ -143,6 +143,9 @@ struct NotchView: View {
         }
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
+        // Open, the panel below says all of this in full: the wings would only repeat it,
+        // at the closed notch's width over a wider panel.
+        .opacity(ui.expanded ? 0 : 1)
     }
 
     private func banner(_ peek: Peek) -> some View {
