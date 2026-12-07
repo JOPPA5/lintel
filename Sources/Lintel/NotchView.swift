@@ -148,7 +148,8 @@ struct NotchView: View {
         let asked = !ui.query.trimmingCharacters(in: .whitespaces).isEmpty
         let found = asked ? store.matching(ui.query) : []
         return VStack(alignment: .leading, spacing: 10) {
-            SearchField(ui: ui)
+            // Only once asked for (⌘F): the panel stays as short as its sessions.
+            if ui.searching || asked { SearchField(ui: ui) }
             let list = VStack(alignment: .leading, spacing: 12) {
                 if asked {
                     // A search shows its matches and nothing else, idle sessions included.
@@ -248,7 +249,8 @@ struct NotchView: View {
 }
 
 /// Find a session by its title, project or last message. ⌘F (or ⌃F) while the panel is
-/// open, or a click, starts it; Esc clears it, ↑↓ pick a match, Return opens it.
+/// open brings the field up; Esc clears it and then puts it away, ↑↓ pick a match, Return
+/// opens it.
 private struct SearchField: View {
     @ObservedObject var ui: NotchUI
     @FocusState private var typing: Bool
@@ -267,7 +269,6 @@ private struct SearchField: View {
                 Text(ui.query.isEmpty ? "Search" : ui.query)
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(ui.query.isEmpty ? 0.35 : 0.9))
                 Spacer(minLength: 0)
-                Text("⌘F").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.3))
             }
         }
         .padding(.horizontal, 8)

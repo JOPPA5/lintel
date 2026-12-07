@@ -37,7 +37,7 @@ final class NotchUI: ObservableObject {
     @Published var focusID: String?       // the row last pointed at: its answer is shown
     @Published var compose: Compose? { didSet { if compose != nil { wantsKey?() } } }
     @Published var draft = ""
-    /// Find a session: ⌘F (or ⌃F) while the panel is open, or a click on the field.
+    /// Find a session: ⌘F (or ⌃F) while the panel is open. The field shows only then.
     @Published var searching = false { didSet { if searching && !oldValue { wantsKey?() } } }
     @Published var query = ""
     @Published var flash: String?         // one line of feedback in the notes widget

@@ -33,9 +33,9 @@ you point at, and your own notes and todos:
   and a sound plays (skipped when that app is already in front; the bell turns it off).
 - **Read the answer without opening the chat**: in parallel view the left widget shows the
   whole last message of the session under your pointer (tool calls left out).
-- **Find a session**: press `⌘F` (or `⌃F`) while the panel is open, or click the search
-  field, and type a few letters of its title, project or last message. Idle sessions are
-  found too.
+- **Find a session**: press `⌘F` (or `⌃F`) while the panel is open and type a few letters
+  of its title, project or last message. Idle sessions are found too. `esc` puts the
+  search away.
 - **Notes, todos and pins**: right-click a session to pin it or write a note or a todo on it.
   Move a note to Apple Notes, paste it into the chat it belongs to, or start a new Claude chat
   with it. Notes stay in `~/Library/Application Support/Lintel/notes.json` on your Mac.
