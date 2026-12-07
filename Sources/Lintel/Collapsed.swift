@@ -319,35 +319,58 @@ struct NotchEdge: Shape {
     }
 }
 
-/// Turning Lintel on lights the notch's edge: the line grows from the middle of the bottom
-/// out to both top corners, from none of it to all of it, then fades. Turning off, the lit
-/// edge runs back the same way to nothing.
+/// Turning Lintel on, a light runs once around the notch's edge, from the top left corner
+/// down, along the bottom and up to the top right, lighting all of it; then the edge dims.
+/// Turning off, the lit edge is taken back the same way to nothing.
 struct PowerTrace: View {
     let on: Bool
     let radius: CGFloat
     static var still: CGFloat?      // image renders: this much of the edge, drawn
+    static let run = 0.34           // seconds the light takes around the edge
 
-    @State private var drawn: CGFloat = 1
-    @State private var light: Double = 0
+    fileprivate struct Frame {
+        var drawn: CGFloat = 0
+        var light: Double = 0
+    }
 
     var body: some View {
-        let part = Self.still ?? drawn
-        let edge = NotchEdge(radius: radius).trim(from: 0.5 - part / 2, to: 0.5 + part / 2)
-        ZStack {
-            edge.stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round)).blur(radius: 4)
-            edge.stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-        }
-        .opacity(Self.still != nil ? 1 : light)
-        .allowsHitTesting(false)
-        .onChange(of: on) { _, on in
-            // The start is set without animation; the run begins on the next pass, or the
-            // two changes would be folded into one and nothing would move.
-            var now = Transaction(); now.disablesAnimations = true
-            withTransaction(now) { drawn = on ? 0 : 1; light = 1 }
-            DispatchQueue.main.async {
-                withAnimation(.easeOut(duration: 0.3)) { drawn = on ? 1 : 0 }
-                withAnimation(.easeOut(duration: on ? 0.3 : 0.1).delay(on ? 0.32 : 0.26)) { light = 0 }
+        if let part = Self.still {
+            EdgeLight(radius: radius, frame: Frame(drawn: part, light: 1))
+        } else {
+            // Every run starts from an exact value (a MoveKeyframe) and ends dark, so
+            // nothing is left on the edge whichever way it was going.
+            let radius = radius
+            Color.clear.keyframeAnimator(initialValue: Frame(), trigger: on) { _, frame in
+                EdgeLight(radius: radius, frame: frame)
+            } keyframes: { _ in
+                KeyframeTrack(\.drawn) {
+                    MoveKeyframe(on ? 0 : 1)
+                    CubicKeyframe(on ? 1 : 0, duration: Self.run)
+                }
+                KeyframeTrack(\.light) {
+                    MoveKeyframe(1)
+                    LinearKeyframe(1, duration: Self.run)
+                    LinearKeyframe(0, duration: on ? 0.28 : 0.04)
+                }
             }
         }
+    }
+}
+
+/// A soft halo with a fine bright line in it, both exactly on the notch's edge.
+private struct EdgeLight: View {
+    let radius: CGFloat
+    let frame: PowerTrace.Frame
+
+    var body: some View {
+        let line = NotchEdge(radius: radius).trim(from: 0, to: frame.drawn)
+        ZStack {
+            line.stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                .blur(radius: 5)
+            line.stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+                .blur(radius: 0.4)
+        }
+        .opacity(frame.light)
+        .allowsHitTesting(false)
     }
 }

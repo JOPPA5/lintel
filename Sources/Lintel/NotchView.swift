@@ -67,8 +67,7 @@ struct NotchView: View {
     private var width: CGFloat {
         if ui.expanded { return expandedWidth }
         if ui.peek != nil || ui.toast != nil { return max(peekWidth, ui.notchSize.width + wing * 2) }
-        // Off, only the screen's own notch is left: no wings.
-        return ui.notchSize.width + (ui.on ? wing * 2 : 0)
+        return ui.notchSize.width + wing * 2
     }
 
     private var notch: some View {
@@ -118,10 +117,13 @@ struct NotchView: View {
                     .transition(.opacity)
             }
         }
-        // Turning on or off (⌃⌥L): a line of light runs along the notch's edge.
-        .overlay { PowerTrace(on: ui.on, radius: radius) }
         .animation(.easeInOut(duration: 0.7), value: store.working > 0 && ui.on)
-        .animation(.spring(response: 0.3, dampingFraction: 0.88), value: ui.on)
+        // Off (⌃⌥L) the whole notch fades to nothing. Its shape never changes size for
+        // this, so the light that runs along its edge has a still line to follow: coming
+        // on, the notch fades in under the light; going off, it stays until the light is back.
+        .opacity(ui.on ? 1 : 0)
+        .animation(ui.on ? .easeOut(duration: 0.18) : .easeIn(duration: 0.16).delay(PowerTrace.run - 0.06), value: ui.on)
+        .overlay { PowerTrace(on: ui.on, radius: radius) }
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.peek)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.toast)
@@ -152,7 +154,6 @@ struct NotchView: View {
             .frame(width: wing, alignment: wide ? .trailing : .center)
         }
         .padding(.horizontal, ui.expanded ? 22 : wide ? PeekBanner.inset : 0)
-        .opacity(ui.on ? 1 : 0)
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
     }
