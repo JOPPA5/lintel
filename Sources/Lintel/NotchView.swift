@@ -13,7 +13,7 @@ struct NotchView: View {
     @ObservedObject var prs: PullRequestStore
 
     private let wing: CGFloat = 62
-    private let lip: CGFloat = 5
+    private let lip: CGFloat = 2
     private let expandedWidth: CGFloat = 460
     private let peekWidth: CGFloat = 380
     private let sideWidth: CGFloat = 300
