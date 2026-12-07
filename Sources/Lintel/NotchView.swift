@@ -13,6 +13,7 @@ struct NotchView: View {
     @ObservedObject var prs: PullRequestStore
 
     private let wing: CGFloat = 62
+    private let lip: CGFloat = 5
     private let expandedWidth: CGFloat = 460
     private let peekWidth: CGFloat = 380
     private let sideWidth: CGFloat = 300
@@ -74,6 +75,9 @@ struct NotchView: View {
         let radius: CGFloat = ui.expanded ? 20 : (ui.peek != nil || ui.toast != nil ? 16 : 10)
         return VStack(spacing: 0) {
             bar
+            // The screen's own notch ends exactly at the bar's height and would cut the
+            // light on our bottom edge where the camera is: the shape reaches a little lower.
+            Color.clear.frame(height: lip)
             if ui.expanded {
                 panel.transition(.opacity.combined(with: .move(edge: .top)))
             } else if let peek = ui.peek {
@@ -86,7 +90,7 @@ struct NotchView: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, PeekBanner.inset).padding(.top, 6).padding(.bottom, 14)
+                .padding(.horizontal, PeekBanner.inset).padding(.top, 2).padding(.bottom, 14)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

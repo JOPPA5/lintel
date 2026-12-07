@@ -271,7 +271,7 @@ struct PeekBanner: View {
             }
         }
         .padding(.horizontal, PeekBanner.inset)
-        .padding(.top, 6)
+        .padding(.top, 2)
         .padding(.bottom, 14)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
