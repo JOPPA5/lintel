@@ -51,8 +51,15 @@ struct LeftWing: View {
 
     var body: some View {
         let level = LimitLevel(limit?.percent)
+        let shows = working > 0 && level != .out ? 0 : limit != nil ? 1 : 2
+        ZStack { content(level) }
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: shows)
+            .animation(.easeInOut(duration: 0.5), value: limit?.percent)
+    }
+
+    @ViewBuilder private func content(_ level: LimitLevel) -> some View {
         if working > 0 && level != .out {
-            WorkingIndicator(color: allLoops ? loopPurple : .white, size: 13)
+            WorkingIndicator(color: allLoops ? loopPurple : .white, size: 13).transition(Self.swap)
         } else if let limit {
             HStack(spacing: 4) {
                 LimitRing(percent: limit.percent, color: level == .fine ? .white.opacity(0.5) : level.color)
@@ -62,10 +69,14 @@ struct LeftWing: View {
                     Text("\(Int(limit.percent.rounded()))%").foregroundStyle(level.color)
                 }
             }
+            .fixedSize()
+            .transition(Self.swap)
         } else {
-            Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
+            Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6).transition(Self.swap)
         }
     }
+
+    static let swap = AnyTransition.opacity.combined(with: .scale(scale: 0.7))
 }
 
 private struct LimitRing: View {
@@ -100,7 +111,7 @@ struct StateBars: View {
             bar(loops, loopPurple)
         }
         .frame(height: 14, alignment: .bottom)
-        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: [working, waiting, done, loops])
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: [working, waiting, done, loops])
     }
 
     @ViewBuilder private func bar(_ n: Int, _ color: Color, pulses: Bool = false) -> some View {
@@ -209,9 +220,10 @@ struct PeekBanner: View {
 
     var body: some View {
         let tint = peek.needsYou ? waitAmber : doneGreen
-        HStack(spacing: 9) {
-            Circle().fill(tint).frame(width: 7, height: 7)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 10) {
+            // As wide as the grid above it, so the dot sits on the grid's centre line.
+            Circle().fill(tint).frame(width: 7, height: 7).frame(width: 13)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(peek.session.title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
@@ -246,9 +258,9 @@ struct PeekBanner: View {
                     .foregroundStyle(tint)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.horizontal, PeekBanner.inset)
+        .padding(.top, 6)
+        .padding(.bottom, 14)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .task(id: approval?.id) {
@@ -258,6 +270,9 @@ struct PeekBanner: View {
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.15)) { armed = true } }
         }
     }
+
+    /// Side margin of the banner, and of the wings while a banner is out.
+    static let inset: CGFloat = 18
 
     private struct Pill: ButtonStyle {
         let primary: Bool

@@ -86,7 +86,7 @@ struct NotchView: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 10)
+                .padding(.horizontal, PeekBanner.inset).padding(.top, 6).padding(.bottom, 14)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -117,30 +117,37 @@ struct NotchView: View {
                     .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.7), value: store.working > 0)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
-        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.peek)
-        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.toast)
+        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.peek)
+        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.toast)
     }
 
     /// Beside the camera: what is happening on the left, the sessions by state on the right.
     private var bar: some View {
         let busy = store.sessions.filter { $0.state == .working }
         let looping = busy.filter(\.isLooping).count
+        // With a banner out the notch is wider: the wings slide to its edges and line up
+        // with what the banner shows below them, instead of floating where they were.
+        let wide = !ui.expanded && (ui.peek != nil || ui.toast != nil)
+        let finished = ui.peek.map { !$0.needsYou } == true
         return HStack(spacing: 0) {
             LeftWing(working: busy.count, allLoops: !busy.isEmpty && looping == busy.count, limit: usage.tightest)
-                .frame(width: wing)
-            // Fixed, not a spacer: when the notch widens for a banner the wings stay by the camera.
-            Color.clear.frame(width: ui.notchSize.width)
-            Group {
-                if let peek = ui.peek, !peek.needsYou {
-                    DrawnCheck().id(peek.session.id)
+                .frame(width: wing, alignment: wide ? .leading : .center)
+            Spacer(minLength: ui.notchSize.width)
+            ZStack {
+                if finished {
+                    DrawnCheck().id(ui.peek?.session.id).transition(LeftWing.swap)
                 } else {
                     StateBars(working: busy.count - looping, waiting: store.waiting, done: store.finished.count,
                               loops: store.sessions.filter(\.isLooping).count)
+                        .transition(LeftWing.swap)
                 }
             }
-            .frame(width: wing)
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: finished)
+            .frame(width: wing, alignment: wide ? .trailing : .center)
         }
+        .padding(.horizontal, wide ? PeekBanner.inset : 0)
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
         // Open, the panel below says all of this in full: the wings would only repeat it,
