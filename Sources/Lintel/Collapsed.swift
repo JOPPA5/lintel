@@ -203,6 +203,9 @@ struct PeekBanner: View {
     let approval: PendingApproval?
     let onOpen: () -> Void
     let onDecide: (PendingApproval, Decision) -> Void
+    /// The banner appears unasked, possibly under a click already on its way. Allow takes
+    /// no click until the command has been on screen long enough to be seen.
+    @State private var armed = isStill
 
     var body: some View {
         let tint = peek.needsYou ? waitAmber : doneGreen
@@ -230,7 +233,9 @@ struct PeekBanner: View {
             if let approval {
                 Button("Deny") { onDecide(approval, .deny) }.buttonStyle(Pill(primary: false))
                 if approval.allowable {
-                    Button("Allow") { onDecide(approval, .allow) }.buttonStyle(Pill(primary: true))
+                    Button("Allow") { if armed { onDecide(approval, .allow) } }.buttonStyle(Pill(primary: true))
+                        .opacity(armed ? 1 : 0.4)
+                        .allowsHitTesting(armed)
                 } else {
                     // Too long to show whole, or has hidden characters: review it in Claude.
                     Text("review").font(.system(size: 10.5, weight: .medium)).foregroundStyle(tint)
@@ -246,6 +251,12 @@ struct PeekBanner: View {
         .padding(.bottom, 10)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
+        .task(id: approval?.id) {
+            guard !isStill else { return }
+            armed = false
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.15)) { armed = true } }
+        }
     }
 
     private struct Pill: ButtonStyle {
