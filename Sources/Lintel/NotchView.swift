@@ -127,9 +127,9 @@ struct NotchView: View {
     private var bar: some View {
         let busy = store.sessions.filter { $0.state == .working }
         let looping = busy.filter(\.isLooping).count
-        // With a banner out the notch is wider: the wings slide to its edges and line up
-        // with what the banner shows below them, instead of floating where they were.
-        let wide = !ui.expanded && (ui.peek != nil || ui.toast != nil)
+        // With a banner out, or the panel open, the notch is wider: the wings slide to its
+        // edges and line up with what is shown below them, instead of floating where they were.
+        let wide = ui.expanded || ui.peek != nil || ui.toast != nil
         let finished = ui.peek.map { !$0.needsYou } == true
         return HStack(spacing: 0) {
             LeftWing(working: busy.count, allLoops: !busy.isEmpty && looping == busy.count, limit: usage.tightest)
@@ -147,12 +147,9 @@ struct NotchView: View {
             .animation(.spring(response: 0.45, dampingFraction: 0.85), value: finished)
             .frame(width: wing, alignment: wide ? .trailing : .center)
         }
-        .padding(.horizontal, wide ? PeekBanner.inset : 0)
+        .padding(.horizontal, ui.expanded ? 22 : wide ? PeekBanner.inset : 0)
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
-        // Open, the panel below says all of this in full: the wings would only repeat it,
-        // at the closed notch's width over a wider panel.
-        .opacity(ui.expanded ? 0 : 1)
     }
 
     private func banner(_ peek: Peek) -> some View {
