@@ -52,6 +52,8 @@ you point at, and your own notes and todos:
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,
   `⌘N` deny, `⌘F` search, `esc` close.
+- **On and off**: `⌃⌥L` hides Lintel down to the bare notch and brings it back; a line of
+  light runs along the notch's edge as it does.
 - Tiny footprint: no Dock icon, under 1% CPU. Works on Macs without a notch too
   (it shows a small pill at the top of the screen).
 

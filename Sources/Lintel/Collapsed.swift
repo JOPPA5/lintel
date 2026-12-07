@@ -298,3 +298,56 @@ struct PeekBanner: View {
         }
     }
 }
+
+/// The notch's two sides and bottom as one open line, for the light that runs along it.
+struct NotchEdge: Shape {
+    var radius: CGFloat
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+    func path(in r: CGRect) -> Path {
+        let rad = min(radius, r.height / 2, r.width / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - rad))
+        p.addQuadCurve(to: CGPoint(x: r.minX + rad, y: r.maxY), control: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX - rad, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY - rad), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        return p
+    }
+}
+
+/// Turning Lintel on lights the notch's edge: the line grows from the middle of the bottom
+/// out to both top corners, from none of it to all of it, then fades. Turning off, the lit
+/// edge runs back the same way to nothing.
+struct PowerTrace: View {
+    let on: Bool
+    let radius: CGFloat
+    static var still: CGFloat?      // image renders: this much of the edge, drawn
+
+    @State private var drawn: CGFloat = 1
+    @State private var light: Double = 0
+
+    var body: some View {
+        let part = Self.still ?? drawn
+        let edge = NotchEdge(radius: radius).trim(from: 0.5 - part / 2, to: 0.5 + part / 2)
+        ZStack {
+            edge.stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round)).blur(radius: 4)
+            edge.stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+        }
+        .opacity(Self.still != nil ? 1 : light)
+        .allowsHitTesting(false)
+        .onChange(of: on) { _, on in
+            // The start is set without animation; the run begins on the next pass, or the
+            // two changes would be folded into one and nothing would move.
+            var now = Transaction(); now.disablesAnimations = true
+            withTransaction(now) { drawn = on ? 0 : 1; light = 1 }
+            DispatchQueue.main.async {
+                withAnimation(.easeInOut(duration: 0.7)) { drawn = on ? 1 : 0 }
+                withAnimation(.easeOut(duration: on ? 0.6 : 0.2).delay(on ? 0.8 : 0.6)) { light = 0 }
+            }
+        }
+    }
+}

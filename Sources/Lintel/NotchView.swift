@@ -67,7 +67,8 @@ struct NotchView: View {
     private var width: CGFloat {
         if ui.expanded { return expandedWidth }
         if ui.peek != nil || ui.toast != nil { return max(peekWidth, ui.notchSize.width + wing * 2) }
-        return ui.notchSize.width + wing * 2
+        // Off, only the screen's own notch is left: no wings.
+        return ui.notchSize.width + (ui.on ? wing * 2 : 0)
     }
 
     private var notch: some View {
@@ -111,13 +112,16 @@ struct NotchView: View {
         .clipShape(NotchShape(radius: radius))
         // Behind the notch, so only the half below its edge shows.
         .background(alignment: .bottom) {
-            if !ui.expanded && store.working > 0 {
+            if ui.on && !ui.expanded && store.working > 0 {
                 Aura(level: LimitLevel(usage.tightest?.percent), width: ui.notchSize.width + wing * 2 - 16)
                     .offset(y: Aura.height / 2)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.7), value: store.working > 0)
+        // Turning on or off (⌃⌥L): a line of light runs along the notch's edge.
+        .overlay { PowerTrace(on: ui.on, radius: radius) }
+        .animation(.easeInOut(duration: 0.7), value: store.working > 0 && ui.on)
+        .animation(.spring(response: 0.6, dampingFraction: 0.86), value: ui.on)
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: ui.expanded)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.peek)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.toast)
@@ -148,6 +152,7 @@ struct NotchView: View {
             .frame(width: wing, alignment: wide ? .trailing : .center)
         }
         .padding(.horizontal, ui.expanded ? 22 : wide ? PeekBanner.inset : 0)
+        .opacity(ui.on ? 1 : 0)
         .font(.system(size: 11, weight: .semibold).monospacedDigit())
         .frame(height: ui.notchSize.height)
     }

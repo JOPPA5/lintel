@@ -24,6 +24,9 @@ final class NotchUI: ObservableObject {
     var notchSize = CGSize(width: 190, height: 32) { willSet { if newValue != notchSize { objectWillChange.send() } } }
     var keyboardMode = false { willSet { if newValue != keyboardMode { objectWillChange.send() } } }
     @Published var peek: Peek?
+    /// Off (⌃⌥L): only the screen's own notch is left; nothing opens, drops down or sounds.
+    /// Not kept across launches: an app that starts invisible looks like one that did not start.
+    @Published var on = true
     @Published var selectedID: String?
     @Published var showIdle = false
     @Published var soundOn = UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true {
@@ -128,6 +131,7 @@ final class NotchController {
     private var suppressed = false        // just dismissed: stay closed until the pointer leaves
     private var timers: [Timer] = []
     private var hotKey: HotKey?
+    private var powerKey: HotKey?
     private var findKeys: [HotKey] = []   // ⌘F / ⌃F, held only while the panel is open
     private var peekToken = 0
     private var usageArmed = false
@@ -188,6 +192,12 @@ final class NotchController {
             self?.toggleKeyboardMode()
         }
 
+        // ⌃⌥L turns Lintel off and on. (Not ⌘L: a global shortcut would take it from every
+        // browser's address bar.)
+        powerKey = HotKey(keyCode: UInt32(kVK_ANSI_L), modifiers: UInt32(controlKey | optionKey)) { [weak self] in
+            self?.togglePower()
+        }
+
         if ProcessInfo.processInfo.environment["LINTEL_DEBUG"] != nil {
             ui.expanded = true
             debugForceOpen = true
@@ -245,8 +255,18 @@ final class NotchController {
         }
     }
 
+    private func togglePower() {
+        ui.on.toggle()
+        guard !ui.on else { return }
+        if ui.keyboardMode { closeKeyboardMode() }
+        setExpanded(false)
+        ui.peek = nil
+        ui.toast = nil
+        panel.ignoresMouseEvents = true
+    }
+
     private func trackMouse() {
-        if debugForceOpen { return }
+        if debugForceOpen || !ui.on { return }
         let m = NSEvent.mouseLocation
         let fr = panel.frame
         let margin: CGFloat = ui.expanded ? 8 : 2
@@ -314,6 +334,7 @@ final class NotchController {
 
     private func toggleKeyboardMode() {
         if ui.keyboardMode { closeKeyboardMode(); return }
+        ui.on = true      // asking for the list is asking for Lintel
         ui.keyboardMode = true
         setExpanded(true)
         ui.selectedID = store.visibleOrder(showIdle: ui.showIdle, pinned: notes.pinned).first?.id
@@ -382,6 +403,7 @@ final class NotchController {
     // MARK: Finished / needs-you: sound + peek
 
     private func handle(_ e: SessionEvent) {
+        guard ui.on else { return }
         let (s, needs): (AgentSession, Bool) = {
             switch e {
             case .finished(let s): return (s, false)
