@@ -8,11 +8,21 @@ and one click takes you straight to it.
 
 ![Lintel open: sessions that need you, active and finished, with usage meters](docs/open.png)
 
-Collapsed, it is just the notch. Left of the camera: a grid that moves while anything works, with how many do, or at rest a ring for the plan limit closest to running out (grey with plenty left, amber and a number from 80 %, red from 95 %). Right of it: how many need you and how many have finished. While something works a faint glow sits under the notch in the limit's colour.
+Collapsed, it is just the notch, with the camera left alone in the middle:
+
+- **Left of the camera**: a grid that moves while anything works, with how many sessions do.
+  At rest, a ring for the plan limit closest to running out — grey with plenty left, amber
+  with a number from 80 %, red from 95 %, and the time to reset once it is used up.
+- **Right of the camera**: how many sessions need you and how many have finished (loops, when
+  nothing is waiting).
+- **Under the notch**: a faint glow while something works, in the limit's colour — silver,
+  amber from 80 %, red from 95 %.
 
 ![Lintel collapsed in the notch](docs/collapsed.png)
 
-When a session finishes or starts waiting for you, a short banner drops out of the notch:
+When a session finishes or starts waiting for you, a short banner drops out of the notch. A
+finished one draws a check and sends a run of light around the notch's edge; a command that
+waits for approval is shown whole, with **Deny** and **Allow** right there:
 
 ![Lintel banner for a finished session](docs/peek.png)
 
@@ -29,8 +39,11 @@ you point at, and your own notes and todos:
 - **One click to jump back** to the exact session — the Claude desktop app, the Codex app,
   or the terminal a CLI session runs in.
 - **Last message preview** under each session, or the command it is about to run.
-- **A heads-up when something finishes or needs you**: a short banner drops out of the notch
-  and a sound plays (skipped when that app is already in front; the bell turns it off).
+- **A heads-up when something finishes or needs you**: a short banner drops out of the notch,
+  light runs around its edge and a sound plays (the sound is skipped when that app is already
+  in front; the bell turns it off).
+- **Limits where you look**: the closed notch shows the plan limit closest to running out and
+  warns in colour before you hit it.
 - **Read the answer without opening the chat**: in parallel view the left widget shows the
   whole last message of the session under your pointer (tool calls left out).
 - **Find a session**: press `⌘F` (or `⌃F`) while the panel is open and type a few letters
@@ -48,12 +61,16 @@ you point at, and your own notes and todos:
   outside, so the first two copy the message, open the chat and tell you to paste:
 
   ![Lintel hint after a quick action](docs/toast.png)
-- **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below).
+- **Allow / Deny from the notch** for Claude Code permission prompts (optional, see below):
+  in the banner that drops down, or in the open panel. Allow in the banner takes no click for
+  its first moment, so a click already on its way cannot approve a command.
 - **Usage meters** for Claude and Codex plan limits (5-hour and weekly), with time to reset.
 - **Keyboard control**: `⌃⌥N` opens the list — `↑` `↓` select, `↩` open, `⌘Y` allow,
   `⌘N` deny, `⌘F` search, `esc` close.
-- **On and off**: `⌃⌥L` hides Lintel down to the bare notch and brings it back; a line of
-  light runs along the notch's edge as it does.
+- **On and off**: `⌃⌥L` hides Lintel down to the bare notch and brings it back; light runs
+  around the notch's edge as it does. Off, nothing drops down, sounds or opens.
+- **It answers the pointer**: the notch's edge lights up as the pointer comes close, before
+  the panel opens.
 - Tiny footprint: no Dock icon, under 1% CPU. Works on Macs without a notch too
   (it shows a small pill at the top of the screen).
 
